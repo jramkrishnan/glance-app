@@ -3,6 +3,7 @@ const { app, BrowserWindow, ipcMain, screen, desktopCapturer, globalShortcut, Me
 const path = require('path');
 const fs = require('fs');
 const llm = require('./llm');
+const history = require('./history');
 
 const BUBBLE_W = 96, BUBBLE_H = 132;
 let bubble = null, panel = null, overlay = null, sayWin = null, snipping = false, snipAborted = false;
@@ -172,6 +173,12 @@ ipcMain.on('glance:menu', () => {
 
 // ---------- model calls run here, so no browser CORS rules apply (Ollama works without OLLAMA_ORIGINS) ----------
 const clean = err => ({ error: err.message, status: err.status || 0 });
+const wrap = fn => async (e, ...a) => { try { return { ok: await fn(...a) }; } catch (err) { return clean(err); } };
+ipcMain.handle('glance:history-save', wrap(chat => history.save(chat)));
+ipcMain.handle('glance:history-list', wrap(() => history.list()));
+ipcMain.handle('glance:history-load', wrap(id => history.load(id)));
+ipcMain.handle('glance:history-delete', wrap(id => history.remove(id)));
+ipcMain.handle('glance:history-clear', wrap(() => history.clear()));
 ipcMain.handle('glance:chat', async (e, s, system, msgs) => { try { return await llm.chat(s, system, msgs); } catch (err) { return clean(err); } });
 ipcMain.handle('glance:claude-models', async (e, key) => { try { return { ids: await llm.claudeModels(key) }; } catch (err) { return clean(err); } });
 ipcMain.handle('glance:gemini-model', async (e, key) => { try { return { model: await llm.pickGeminiModel(key) }; } catch (err) { return clean(err); } });

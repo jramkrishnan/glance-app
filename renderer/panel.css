@@ -84,3 +84,23 @@ select option{background:#14254a;color:var(--ink)}
 .meter[hidden]{display:none}
 #meterbar{display:block;height:100%;width:0;background:linear-gradient(90deg,#5b9bff,#7cf0d6);transition:width .08s linear}
 ::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:rgba(160,200,255,.25);border-radius:8px}
+
+/* past chats: replaces the thread while open */
+.history{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;padding:10px 12px 12px;gap:8px}
+.history[hidden]{display:none}
+body.hist .thread,body.hist .composer{display:none}
+.histhead{display:flex;align-items:center;justify-content:space-between}
+.histhead h2{font-size:15px;margin:0}
+.icon.small{width:28px;height:28px}.icon.small svg{width:14px;height:14px}
+.histlist{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1 1 auto;min-height:0;display:grid;gap:6px;align-content:start}
+.hitem{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:6px}
+.hitem:hover{border-color:var(--accent)}
+.hopen{flex:1;min-width:0;display:flex;gap:10px;align-items:center;text-align:left;background:none;border:0;padding:0}
+.hopen img{flex:none;width:56px;height:42px;object-fit:cover;border-radius:6px;background:var(--bg)}
+.htext{min-width:0;display:grid}
+.htitle{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hmeta{font-size:11px;color:var(--muted)}
+.hdel{flex:none;width:26px;height:26px;padding:0;border-radius:50%;background:none;border-color:transparent;color:var(--muted)}
+.hdel:hover{color:var(--err);border-color:var(--err)}
+.histfoot{display:flex;gap:8px;align-items:center;justify-content:space-between}
+#histclear.armed{background:var(--err-soft);color:var(--err);border-color:var(--err)}

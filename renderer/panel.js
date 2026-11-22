@@ -2,7 +2,7 @@
 (() => {
   const $ = s => document.querySelector(s);
   const G = window.glance;
-  const S = { provider: 'api', apiVendor: '', geminiKey: '', geminiModel: '', claudeKey: '', claudeModel: '', models: [], ollamaModel: 'gemma3:4b', ollamaUrl: 'http://localhost:11434', level: 'student', speak: true };
+  const S = { provider: 'api', apiVendor: '', geminiKey: '', geminiModel: '', claudeKey: '', claudeModel: '', models: [], ollamaModel: 'gemma3:4b', ollamaUrl: 'http://localhost:11434', level: 'student', speak: true, keepHistory: true };
   const state = { session: null, card: null, busy: false, handled: new Set(), rec: null, snipTimer: null, listening: null, micError: null };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const llmSettings = () => ({ ...S, provider: S.provider === 'ollama' ? 'ollama' : S.apiVendor });
@@ -28,7 +28,7 @@ For follow-up questions, keep referring to the same image. Answers are also read
   function loadSettings() {
     try { Object.assign(S, JSON.parse(localStorage.getItem('glance.settings') || '{}')); } catch (e) {}
     document.querySelector(`input[name=provider][value=${S.provider}]`).checked = true;
-    $('#level').value = S.level; $('#speak').checked = S.speak; $('#omodel').value = S.ollamaModel; $('#ourl').value = S.ollamaUrl;
+    $('#level').value = S.level; $('#speak').checked = S.speak; $('#keephist').checked = S.keepHistory; $('#omodel').value = S.ollamaModel; $('#ourl').value = S.ollamaUrl;
     showProvider(); fillModels(); apiStatus();
     // Only the buddy shows at launch. If nothing is set up yet, the panel opens on settings when he is clicked.
     if (!ready()) openSettings(true);
@@ -64,7 +64,7 @@ For follow-up questions, keep referring to the same image. Answers are also read
     $('#modelhint').textContent = hintFor(sel.value);
   }
   function doneState() { $('#done').disabled = !ready(); }
-  function openSettings(open) { $('#settings').hidden = !open; $('#gear').setAttribute('aria-expanded', String(open)); if (!open) stopMicTest(); }
+  function openSettings(open) { if (open) openHistory(false); $('#settings').hidden = !open; $('#gear').setAttribute('aria-expanded', String(open)); if (!open) stopMicTest(); }
   $('#gear').onclick = () => openSettings($('#settings').hidden);
   $('#close').onclick = () => G.panel('hide');
   G.onHidden(() => speechSynthesis.cancel());
@@ -73,6 +73,7 @@ For follow-up questions, keep referring to the same image. Answers are also read
   document.querySelectorAll('input[name=provider]').forEach(r => r.onchange = () => { S.provider = r.value; showProvider(); fillModels(); save(); });
   $('#level').onchange = () => { S.level = $('#level').value; save(); };
   $('#speak').onchange = () => { S.speak = $('#speak').checked; save(); if (!S.speak) speechSynthesis.cancel(); };
+  $('#keephist').onchange = () => { S.keepHistory = $('#keephist').checked; save(); };
   $('#omodel').onchange = () => { S.ollamaModel = $('#omodel').value.trim(); save(); doneState(); };
   $('#ourl').onchange = () => { S.ollamaUrl = $('#ourl').value.trim(); save(); };
   const fail = r => { if (r && r.error) { const e = new Error(r.error); e.status = r.status; throw e; } return r; };
@@ -231,7 +232,8 @@ For follow-up questions, keep referring to the same image. Answers are also read
   G.onCrop(async msg => {
     if (!msg || state.handled.has(msg.id)) return; state.handled.add(msg.id);
     const cropAt = Date.now();
-    state.session = { image: msg.image, msgs: [] };
+    openHistory(false);
+    state.session = { id: msg.id, created: Date.now(), image: msg.image, msgs: [], turns: [] };
     const card = newCard(msg.image);
     await state.listening; // a very quick crop can land before the mic has finished opening
     let q = '', note = state.micError;
@@ -262,14 +264,14 @@ For follow-up questions, keep referring to the same image. Answers are also read
   function newChat() {
     speechSynthesis.cancel();
     state.session = null; state.card = null; state.busy = false; // an answer still on its way is dropped (see ask)
-    $('#thread').innerHTML = EMPTY; $('#q').value = '';
+    openHistory(false); $('#thread').innerHTML = EMPTY; $('#q').value = '';
     pill('ready', 'New chat. Snip something to start.', 2200); G.mood('idle');
   }
   $('#newchat').onclick = newChat;
-  function newCard(image) {
+  function newCard(image, at) {
     $('#empty') && $('#empty').remove();
     const c = document.createElement('article'); c.className = 'snipcard';
-    c.innerHTML = `<img alt="Your snip"><div class="src">Snip · ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div><div class="turns"></div>`;
+    c.innerHTML = `<img alt="Your snip"><div class="src">Snip · ${when(at || Date.now())}</div><div class="turns"></div>`;
     const im = c.querySelector('img'); im.onload = scrollEnd; im.src = image;
     $('#thread').appendChild(c); state.card = c; scrollEnd(); return c;
   }
@@ -281,6 +283,75 @@ For follow-up questions, keep referring to the same image. Answers are also read
     ['Quiz me', 'Quiz me: ask me one short question that checks whether I understood this. Do not give the answer; wait for my reply, then tell me if I am right and why.'],
     ['Copy', null]
   ];
+  const HOW = { voice: 'said', default: 'no question asked', typed: 'typed', action: '' };
+  function qNode(text, how) { const el = document.createElement('div'); el.className = 'q'; el.innerHTML = esc(text) + (HOW[how] ? `<span class="how">${HOW[how]}</span>` : ''); return el; }
+  const answerHTML = (text, used) => md(text) + `<span class="note">Answered by ${esc(used)}</span>`;
+  function addActs(turns, text) {
+    const acts = document.createElement('div'); acts.className = 'acts';
+    for (const [name, prompt] of ACTIONS) {
+      const b = document.createElement('button'); b.textContent = name;
+      b.onclick = () => prompt ? ask(prompt, 'action') : navigator.clipboard.writeText(text).then(() => pill('ready', 'Copied.', 1500));
+      acts.appendChild(b);
+    }
+    turns.appendChild(acts);
+  }
+
+  // ---------- history (saved on this Mac by the main process) ----------
+  function when(t) {
+    const d = new Date(t), now = new Date(), time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+    return days === 0 ? time : days === 1 ? 'Yesterday ' + time : d.toLocaleDateString([], { month: 'short', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+  }
+  // the first answer opens by naming what the snip is, which makes a good title when no question was asked
+  const titleFor = t => (t.how === 'default' ? (t.a.replace(/\*\*|`/g, '').match(/^[^.!?\n]{4,120}/) || ['Explained a snip'])[0] : t.q).trim();
+  let saveWarned = false;
+  async function persist(sess) {
+    if (!S.keepHistory || sess.noSave || !sess.id) return;
+    sess.title = sess.title || titleFor(sess.turns[0]);
+    const r = await G.history.save({ id: sess.id, created: sess.created, title: sess.title, image: sess.image, msgs: sess.msgs, turns: sess.turns });
+    if (r.error && !saveWarned) { saveWarned = true; pill('error', 'Could not save this chat to history: ' + r.error, 5000); }
+  }
+  function openHistory(open) {
+    $('#history').hidden = !open; document.body.classList.toggle('hist', open); $('#histbtn').setAttribute('aria-expanded', String(open));
+    if (open) { openSettings(false); renderHistory(); disarmClear(); }
+  }
+  async function renderHistory() {
+    const r = await G.history.list(), list = r.ok || [], ul = $('#histlist');
+    $('#histempty').hidden = list.length > 0; $('#histclear').hidden = !list.length;
+    if (r.error) { $('#histempty').hidden = false; $('#histempty').textContent = 'Could not read history: ' + r.error; }
+    ul.innerHTML = list.map(c => `<li class="hitem"><button class="hopen" data-id="${esc(c.id)}">${c.thumb ? `<img src="${c.thumb}" alt="">` : ''}<span class="htext"><span class="htitle">${esc(c.title)}</span><span class="hmeta">${esc(when(c.updated))} · ${c.count} ${c.count === 1 ? 'answer' : 'answers'}</span></span></button><button class="hdel" data-id="${esc(c.id)}" aria-label="Delete this chat" title="Delete"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></li>`).join('');
+    ul.querySelectorAll('.hopen').forEach(b => b.onclick = () => openChat(b.dataset.id));
+    ul.querySelectorAll('.hdel').forEach(b => b.onclick = async () => {
+      await G.history.remove(b.dataset.id);
+      if (state.session && state.session.id === b.dataset.id) state.session.noSave = true; // deleted means gone: stop re-saving it
+      renderHistory();
+    });
+  }
+  async function openChat(id) {
+    const r = await G.history.load(id);
+    if (r.error) return pill('error', 'Could not open that chat: ' + r.error, 4000);
+    const c = r.ok;
+    speechSynthesis.cancel(); state.busy = false; G.mood('idle');
+    state.session = { id: c.id, created: c.created, title: c.title, image: c.image, msgs: c.msgs || [], turns: c.turns || [] };
+    $('#thread').innerHTML = '';
+    const card = newCard(c.image, c.created), turns = card.querySelector('.turns');
+    for (const t of state.session.turns) { const a = document.createElement('div'); a.className = 'a'; a.innerHTML = answerHTML(t.a, t.used); turns.append(qNode(t.q, t.how), a); }
+    const last = state.session.turns[state.session.turns.length - 1];
+    if (last) addActs(turns, last.a);
+    openHistory(false); scrollEnd();
+  }
+  let clearTimer;
+  function disarmClear() { clearTimeout(clearTimer); const b = $('#histclear'); b.classList.remove('armed'); b.textContent = 'Delete all'; }
+  $('#histclear').onclick = async () => {
+    const b = $('#histclear');
+    if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Click again to delete all'; clearTimer = setTimeout(disarmClear, 3000); return; }
+    disarmClear(); await G.history.clear();
+    if (state.session) state.session.noSave = true;
+    renderHistory(); pill('ready', 'History deleted.', 2000);
+  };
+  $('#histbtn').onclick = () => openHistory($('#history').hidden);
+  $('#histclose').onclick = () => openHistory(false);
+
   async function ask(text, how, card) {
     text = (text || '').trim(); if (!text || (state.busy && state.busy === state.session)) return;
     if (!state.session) { pill('error', 'Snip something first, then ask about it.', 3500); return; }
@@ -288,8 +359,7 @@ For follow-up questions, keep referring to the same image. Answers are also read
     card = card || state.card;
     const turns = card.querySelector('.turns');
     turns.querySelectorAll('.acts').forEach(a => a.remove());
-    const label = { voice: 'said', default: 'no question asked', typed: 'typed', action: '' }[how] || '';
-    const qEl = document.createElement('div'); qEl.className = 'q'; qEl.innerHTML = esc(text) + (label ? `<span class="how">${label}</span>` : '');
+    const qEl = qNode(text, how);
     const aEl = document.createElement('div'); aEl.className = 'a'; aEl.innerHTML = '<span class="typing">Thinking…</span>';
     turns.append(qEl, aEl); scrollEnd();
     state.busy = state.session; G.mood('thinking');
@@ -304,14 +374,10 @@ For follow-up questions, keep referring to the same image. Answers are also read
       pill('error', 'The model did not answer.', 4000);
     } else {
       sess.msgs.push(userMsg, { role: 'model', text: res.text });
-      aEl.innerHTML = md(res.text) + `<span class="note">Answered by ${esc(res.used)}</span>`;
-      const acts = document.createElement('div'); acts.className = 'acts';
-      for (const [name, prompt] of ACTIONS) {
-        const b = document.createElement('button'); b.textContent = name;
-        b.onclick = () => prompt ? ask(prompt, 'action') : navigator.clipboard.writeText(res.text).then(() => pill('ready', 'Copied.', 1500));
-        acts.appendChild(b);
-      }
-      turns.appendChild(acts);
+      sess.turns.push({ q: text, how, a: res.text, used: res.used });
+      aEl.innerHTML = answerHTML(res.text, res.used);
+      addActs(turns, res.text);
+      persist(sess);
       pill('', ''); speak(res.text);
     }
     state.busy = false; G.mood('idle'); scrollEnd();

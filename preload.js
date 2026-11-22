@@ -12,6 +12,13 @@ contextBridge.exposeInMainWorld('glance', {
   say: msg => ipcRenderer.send('glance:say', msg),
   panel: what => ipcRenderer.send('glance:panel', what),
   chat: (s, system, msgs) => ipcRenderer.invoke('glance:chat', s, system, msgs),
+  history: {
+    save: chat => ipcRenderer.invoke('glance:history-save', chat),
+    list: () => ipcRenderer.invoke('glance:history-list'),
+    load: id => ipcRenderer.invoke('glance:history-load', id),
+    remove: id => ipcRenderer.invoke('glance:history-delete', id),
+    clear: () => ipcRenderer.invoke('glance:history-clear')
+  },
   claudeModels: key => ipcRenderer.invoke('glance:claude-models', key),
   geminiModel: key => ipcRenderer.invoke('glance:gemini-model', key),
   geminiModels: key => ipcRenderer.invoke('glance:gemini-models', key),
