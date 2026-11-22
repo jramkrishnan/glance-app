@@ -3,32 +3,118 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
 <title>Glance</title>
 <style>
-/* The buddy: a teal pebble with eyes. Moods: idle, listening, thinking. */
-:root{--body:#0d6f66;--rim:#7cf0d6;--eye:#ffffff;--pupil:#0b1a17;--rec:#ff5d5d}
+/* The buddy: Penn, a pencil with big eyes and busy eyebrows. Moods: idle, listening, thinking. Hover makes him wave. */
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none}
-.buddy{position:absolute;inset:8px;border-radius:46% 54% 50% 50% / 52% 48% 52% 48%;background:radial-gradient(circle at 35% 30%,#1a9c8f,var(--body) 70%);box-shadow:0 6px 16px rgba(0,0,0,.35),inset 0 -4px 8px rgba(0,0,0,.18);cursor:grab;transition:transform .15s ease}
-.buddy:hover{transform:scale(1.06)}
-.buddy:active{cursor:grabbing}
-.eyes{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);display:flex;gap:9px}
-.eye{width:16px;height:18px;border-radius:50%;background:var(--eye);position:relative;overflow:hidden;animation:blink 5s infinite}
-.pupil{position:absolute;width:8px;height:8px;border-radius:50%;background:var(--pupil);left:4px;top:5px;transition:left .3s,top .3s,width .2s,height .2s}
-.mouth{position:absolute;left:50%;bottom:22%;width:14px;height:6px;transform:translateX(-50%);border-bottom:2.5px solid rgba(255,255,255,.85);border-radius:0 0 10px 10px;transition:all .2s}
-.ring{position:absolute;inset:4px;border-radius:50%;border:3px solid transparent;pointer-events:none}
-body.listening .ring{border-color:var(--rec);animation:pulse 1s infinite}
-body.listening .pupil{width:10px;height:10px;left:3px;top:4px}
-body.listening .mouth{width:10px;height:10px;border:2.5px solid rgba(255,255,255,.85);border-radius:50%;bottom:18%}
-body.thinking .pupil{top:1px;left:6px}
-body.thinking .ring{border-color:var(--rim);border-top-color:transparent;animation:spin .9s linear infinite}
-@keyframes blink{0%,94%,100%{height:18px}96%{height:2px}}
-@keyframes pulse{50%{opacity:.35}}
-@keyframes spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion: reduce){.eye,.ring{animation:none!important}}
+#buddy{position:absolute;inset:0;cursor:grab;outline:none}
+#buddy:active{cursor:grabbing}
+svg{width:100%;height:100%;overflow:visible}
+svg *{transform-box:fill-box}
+
+/* whole body sways gently from the tip */
+.penn{transform-origin:50% 100%;animation:sway 4.5s ease-in-out infinite}
+@keyframes sway{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+.hop{transform-origin:50% 100%;transition:transform .2s cubic-bezier(.3,1.6,.5,1)}
+#buddy:hover .hop{transform:translateY(-3px) scale(1.03)}
+
+/* eyes */
+.lid{transform-origin:50% 50%;animation:blink 5.2s infinite}
+@keyframes blink{0%,93%,100%{transform:scaleY(1)}95.5%{transform:scaleY(.08)}}
+.pupils{transition:transform .12s linear}
+.shine{fill:#fff}
+
+/* eyebrows */
+.brow{transform-origin:50% 50%;transition:transform .25s ease}
+body.idle .browL{animation:browIdle 7s infinite}
+@keyframes browIdle{0%,80%,100%{transform:none}84%,90%{transform:translateY(-3px) rotate(-6deg)}}
+
+/* mouth shapes, one visible per mood */
+.mouth{opacity:0;transition:opacity .15s}
+body.idle .m-smile,body.thinking .m-hmm,body.listening .m-oh{opacity:1}
+
+/* arms: the right one waves on hover */
+.armR{transform-origin:0% 100%;transition:transform .3s}
+#buddy:hover .armR{animation:wave .6s ease-in-out 3}
+@keyframes wave{0%,100%{transform:rotate(0)}50%{transform:rotate(-38deg)}}
+
+/* listening: brows up, sound waves */
+body.listening .browL{transform:translateY(-4px) rotate(-8deg)}
+body.listening .browR{transform:translateY(-4px) rotate(8deg)}
+.waves{opacity:0}
+body.listening .waves{opacity:1}
+.waves path{animation:wv 1.1s ease-out infinite;transform-origin:0% 50%}
+.waves path:nth-child(2){animation-delay:.25s}
+@keyframes wv{0%{opacity:0;transform:scale(.6)}40%{opacity:1}100%{opacity:0;transform:scale(1.2)}}
+
+/* thinking: one brow up, one down, thought dots */
+body.thinking .browL{transform:translateY(-4px) rotate(-10deg)}
+body.thinking .browR{transform:translateY(2px) rotate(-6deg)}
+body.thinking .penn{animation-duration:2s}
+.dots{opacity:0}
+body.thinking .dots{opacity:1}
+.dots circle{animation:dot 1.2s ease-in-out infinite}
+.dots circle:nth-child(2){animation-delay:.2s}
+.dots circle:nth-child(3){animation-delay:.4s}
+@keyframes dot{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
+
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style></head>
 <body class="idle">
-<div class="ring"></div>
-<div class="buddy" id="buddy" role="button" aria-label="Glance: click to snip and ask. Right-click for options." title="Click to snip and ask (Option+Shift+S). Drag to move. Right-click for options.">
-  <div class="eyes"><div class="eye"><div class="pupil"></div></div><div class="eye"><div class="pupil"></div></div></div>
-  <div class="mouth"></div>
+<div id="buddy" role="button" tabindex="0" aria-label="Glance. Click to open the panel. Right-click for options." title="Click to open Glance. Drag to move. Right-click for options. Snip anywhere with Option+Shift+S.">
+<svg viewBox="0 0 96 132" aria-hidden="true">
+  <defs>
+    <linearGradient id="body" x1="0" x2="1">
+      <stop offset="0" stop-color="#2f6fe0"/><stop offset=".45" stop-color="#4f8ff7"/><stop offset="1" stop-color="#2557b8"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" x2="1">
+      <stop offset="0" stop-color="#9aa6b2"/><stop offset=".5" stop-color="#eef2f6"/><stop offset="1" stop-color="#8793a0"/>
+    </linearGradient>
+    <linearGradient id="wood" x1="0" x2="1">
+      <stop offset="0" stop-color="#d9a873"/><stop offset=".5" stop-color="#f4cf9f"/><stop offset="1" stop-color="#c8925c"/>
+    </linearGradient>
+  </defs>
+
+  <ellipse cx="48" cy="127" rx="18" ry="3.5" fill="#000" opacity=".22"/>
+
+  <g class="hop"><g class="penn">
+    <!-- thought dots and sound waves sit above / beside the head -->
+    <g class="dots" fill="#bcd4ff"><circle cx="70" cy="8" r="2.6"/><circle cx="78" cy="4" r="3.2"/><circle cx="87" cy="2" r="3.8"/></g>
+    <g class="waves" fill="none" stroke="#ff7a7a" stroke-width="2.4" stroke-linecap="round"><path d="M74 40 q6 6 0 12"/><path d="M79 35 q10 11 0 22"/></g>
+
+    <!-- arms (behind the body) -->
+    <path d="M32 74 q-10 4 -14 12" fill="none" stroke="#1f3f7a" stroke-width="3.2" stroke-linecap="round"/>
+    <circle cx="18" cy="86" r="3.4" fill="#fff" stroke="#1f3f7a" stroke-width="1.6"/>
+    <g class="armR"><path d="M64 74 q10 -2 14 -12" fill="none" stroke="#1f3f7a" stroke-width="3.2" stroke-linecap="round"/>
+      <circle cx="78" cy="62" r="3.4" fill="#fff" stroke="#1f3f7a" stroke-width="1.6"/></g>
+
+    <!-- eraser, ferrule, body, sharpened tip -->
+    <rect x="31" y="6" width="34" height="14" rx="6" fill="#f59fb6"/>
+    <rect x="31" y="6" width="34" height="5" rx="3" fill="#ffc4d3" opacity=".7"/>
+    <rect x="30" y="17" width="36" height="10" rx="2" fill="url(#metal)"/>
+    <path d="M30 21h36M30 24h36" stroke="#7d8996" stroke-width=".8"/>
+    <rect x="30" y="26" width="36" height="72" fill="url(#body)"/>
+    <path d="M42 26v72M54 26v72" stroke="#1f4da3" stroke-width=".8" opacity=".55"/>
+    <path d="M30 98 L66 98 L48 124 Z" fill="url(#wood)"/>
+    <path d="M30 98 q4.5 3 9 0 q4.5 3 9 0 q4.5 3 9 0 q4.5 3 9 0" fill="#2557b8"/>
+    <path d="M43 116.8 L53 116.8 L48 124 Z" fill="#2b2f36"/>
+
+    <!-- face -->
+    <g class="brow browL"><path d="M33 38 q6 -5 12 -1" fill="none" stroke="#14254a" stroke-width="2.8" stroke-linecap="round"/></g>
+    <g class="brow browR"><path d="M51 37 q6 -4 12 1" fill="none" stroke="#14254a" stroke-width="2.8" stroke-linecap="round"/></g>
+    <g class="lid">
+      <ellipse cx="40" cy="50" rx="8" ry="9.5" fill="#fff" stroke="#14254a" stroke-width="1.4"/>
+      <ellipse cx="56" cy="50" rx="8" ry="9.5" fill="#fff" stroke="#14254a" stroke-width="1.4"/>
+      <g class="pupils" id="pupils">
+        <circle cx="40" cy="51" r="4" fill="#14254a"/><circle cx="56" cy="51" r="4" fill="#14254a"/>
+        <circle class="shine" cx="41.5" cy="49.3" r="1.3"/><circle class="shine" cx="57.5" cy="49.3" r="1.3"/>
+      </g>
+    </g>
+    <ellipse cx="34" cy="62" rx="3.4" ry="2" fill="#ff9db5" opacity=".55"/>
+    <ellipse cx="62" cy="62" rx="3.4" ry="2" fill="#ff9db5" opacity=".55"/>
+    <path class="mouth m-smile" d="M41 64 q7 7 14 0" fill="none" stroke="#14254a" stroke-width="2.4" stroke-linecap="round"/>
+    <path class="mouth m-hmm" d="M42 67 q4 -2 7 0 t6 -1" fill="none" stroke="#14254a" stroke-width="2.4" stroke-linecap="round"/>
+    <ellipse class="mouth m-oh" cx="48" cy="67" rx="3.6" ry="4.4" fill="#14254a"/>
+  </g></g>
+</svg>
 </div>
 <script src="bubble.js"></script>
 </body></html>

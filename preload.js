@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('glance', {
   chat: (s, system, msgs) => ipcRenderer.invoke('glance:chat', s, system, msgs),
   claudeModels: key => ipcRenderer.invoke('glance:claude-models', key),
   geminiModel: key => ipcRenderer.invoke('glance:gemini-model', key),
+  geminiModels: key => ipcRenderer.invoke('glance:gemini-models', key),
+  micStatus: () => ipcRenderer.invoke('glance:mic-status'),
   micAccess: () => ipcRenderer.invoke('glance:mic-access'),
   onShot: on('glance:shot'),
   onSnipStart: on('glance:snip-start'),
@@ -19,5 +21,6 @@ contextBridge.exposeInMainWorld('glance', {
   onCancel: on('glance:cancel'),
   onError: on('glance:error'),
   onMood: on('glance:mood'),
+  onLook: on('glance:look'),
   onSettings: on('glance:settings')
 });

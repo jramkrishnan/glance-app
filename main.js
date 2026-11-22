@@ -1,11 +1,11 @@
 // Glance: a floating study buddy. Main process: windows, screen capture, shortcut, model calls.
-const { app, BrowserWindow, ipcMain, screen, desktopCapturer, globalShortcut, Menu, systemPreferences, shell, session, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, desktopCapturer, globalShortcut, Menu, systemPreferences, shell, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const llm = require('./llm');
 
-const BUBBLE = 76;
-let bubble = null, panel = null, overlay = null, snipping = false;
+const BUBBLE_W = 96, BUBBLE_H = 132;
+let bubble = null, panel = null, overlay = null, snipping = false, snipAborted = false;
 const statePath = () => path.join(app.getPath('userData'), 'window-state.json');
 const readState = () => { try { return JSON.parse(fs.readFileSync(statePath(), 'utf8')); } catch (e) { return {}; } };
 const writeState = s => { try { fs.writeFileSync(statePath(), JSON.stringify({ ...readState(), ...s })); } catch (e) {} };
@@ -15,7 +15,7 @@ function createBubble() {
   const saved = readState().bubble;
   const onScreen = saved && screen.getAllDisplays().some(d => saved.x >= d.bounds.x && saved.x < d.bounds.x + d.bounds.width && saved.y >= d.bounds.y && saved.y < d.bounds.y + d.bounds.height);
   bubble = new BrowserWindow({
-    width: BUBBLE, height: BUBBLE, x: onScreen ? saved.x : wa.x + wa.width - BUBBLE - 24, y: onScreen ? saved.y : wa.y + Math.round(wa.height * 0.6),
+    width: BUBBLE_W, height: BUBBLE_H, x: onScreen ? saved.x : wa.x + wa.width - BUBBLE_W - 24, y: onScreen ? saved.y : wa.y + Math.round(wa.height * 0.55),
     frame: false, transparent: true, resizable: false, movable: true, hasShadow: false, skipTaskbar: true, focusable: true,
     alwaysOnTop: true, fullscreenable: false, backgroundColor: '#00000000',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
@@ -23,18 +23,33 @@ function createBubble() {
   bubble.setAlwaysOnTop(true, 'floating');
   bubble.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   bubble.loadFile(path.join(__dirname, 'renderer', 'bubble.html'));
+  // the buddy's eyes follow the pointer
+  let last = '';
+  const track = setInterval(() => {
+    if (!bubble || bubble.isDestroyed()) return clearInterval(track);
+    const p = screen.getCursorScreenPoint(), b = bubble.getBounds();
+    const k = p.x + ',' + p.y + ',' + b.x + ',' + b.y; if (k === last) return; last = k;
+    bubble.webContents.send('glance:look', { dx: p.x - (b.x + b.width / 2), dy: p.y - (b.y + 50) });
+  }, 60);
 }
 
 function panelBounds() {
   const b = bubble ? bubble.getBounds() : null;
   const d = b ? screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y + b.height / 2 }) : screen.getPrimaryDisplay();
-  const wa = d.workArea; const w = 420;
-  return { x: wa.x + wa.width - w - 12, y: wa.y + 12, width: w, height: wa.height - 24 };
+  // float beside the buddy, on whichever side has room, kept inside the screen
+  const wa = d.workArea, w = 400, h = Math.min(620, wa.height - 24);
+  let x = b ? (b.x - w - 10 >= wa.x ? b.x - w - 10 : b.x + b.width + 10) : wa.x + wa.width - w - 24;
+  x = Math.max(wa.x + 12, Math.min(x, wa.x + wa.width - w - 12));
+  let y = b ? b.y + b.height / 2 - h / 2 : wa.y + 12;
+  y = Math.max(wa.y + 12, Math.min(y, wa.y + wa.height - h - 12));
+  return { x: Math.round(x), y: Math.round(y), width: w, height: h };
 }
 function createPanel() {
   panel = new BrowserWindow({
-    ...panelBounds(), show: false, frame: false, transparent: false, resizable: true, minWidth: 340, minHeight: 420,
-    alwaysOnTop: true, skipTaskbar: false, backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e1416' : '#f5f7f7', title: 'Glance', roundedCorners: true,
+    ...panelBounds(), show: false, frame: false, resizable: true, minWidth: 340, minHeight: 420,
+    alwaysOnTop: true, skipTaskbar: false, title: 'Glance', roundedCorners: true, hasShadow: true,
+    // frosted glass: the page paints only a faint blue tint over the blurred desktop
+    vibrancy: 'hud', visualEffectState: 'active', backgroundColor: '#00000000',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
   });
   panel.setAlwaysOnTop(true, 'floating');
@@ -51,7 +66,7 @@ function showPanel(opts = {}) {
 // ---------- snipping ----------
 async function startSnip() {
   if (snipping) return;
-  snipping = true;
+  snipping = true; snipAborted = false;
   if (process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('screen') === 'denied') {
     snipping = false;
     showPanel(); panel.webContents.send('glance:error', 'Glance needs Screen Recording permission. Open System Settings > Privacy & Security > Screen Recording, turn on Glance (or Electron), then quit and reopen Glance.');
@@ -60,7 +75,7 @@ async function startSnip() {
   }
   const point = screen.getCursorScreenPoint();
   const display = screen.getDisplayNearestPoint(point);
-  showPanel({ inactive: true });
+  // the panel stays hidden: it only listens now, and opens once there is a snip to explain
   panel.webContents.send('glance:snip-start');
   bubble.webContents.send('glance:mood', 'listening');
   // keep Glance's own windows out of the picture
@@ -76,11 +91,12 @@ async function startSnip() {
     shot = src.thumbnail.toDataURL();
   } catch (e) {
     bubble.showInactive(); panel.setOpacity(1); snipping = false;
-    panel.webContents.send('glance:error', 'Could not capture the screen (' + e.message + '). On a Mac, allow Glance in System Settings > Privacy & Security > Screen Recording, then reopen it.');
+    showPanel(); panel.webContents.send('glance:error', 'Could not capture the screen (' + e.message + '). On a Mac, allow Glance in System Settings > Privacy & Security > Screen Recording, then reopen it.');
     bubble.webContents.send('glance:mood', 'idle');
     return;
   }
   panel.setOpacity(1);
+  if (snipAborted) { snipping = false; bubble.showInactive(); return; } // e.g. no model connected yet
   overlay = new BrowserWindow({
     x: display.bounds.x, y: display.bounds.y, width: display.bounds.width, height: display.bounds.height,
     frame: false, transparent: false, resizable: false, movable: false, enableLargerThanScreen: true, hasShadow: false,
@@ -100,7 +116,7 @@ ipcMain.on('glance:crop', (e, image) => {
   panel.webContents.send('glance:crop', { id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), image, meta: { title: 'Snip from your screen', url: '' } });
   bubble.webContents.send('glance:mood', 'thinking');
 });
-ipcMain.on('glance:cancel', () => { if (overlay) overlay.close(); if (panel) panel.webContents.send('glance:cancel'); bubble.webContents.send('glance:mood', 'idle'); });
+ipcMain.on('glance:cancel', () => { if (snipping && !overlay) { snipAborted = true; bubble.webContents.send('glance:mood', 'idle'); return; } if (overlay) overlay.close(); if (panel) panel.webContents.send('glance:cancel'); bubble.webContents.send('glance:mood', 'idle'); });
 ipcMain.on('glance:snip', () => startSnip());
 ipcMain.on('glance:mood', (e, mood) => { if (bubble) bubble.webContents.send('glance:mood', mood); });
 ipcMain.on('glance:panel', (e, what) => { if (!panel) return; if (what === 'hide') panel.hide(); else if (what === 'toggle') { panel.isVisible() ? panel.hide() : showPanel(); } else showPanel(); });
@@ -128,6 +144,9 @@ const clean = err => ({ error: err.message, status: err.status || 0 });
 ipcMain.handle('glance:chat', async (e, s, system, msgs) => { try { return await llm.chat(s, system, msgs); } catch (err) { return clean(err); } });
 ipcMain.handle('glance:claude-models', async (e, key) => { try { return { ids: await llm.claudeModels(key) }; } catch (err) { return clean(err); } });
 ipcMain.handle('glance:gemini-model', async (e, key) => { try { return { model: await llm.pickGeminiModel(key) }; } catch (err) { return clean(err); } });
+ipcMain.handle('glance:gemini-models', async (e, key) => { try { return await llm.geminiModels(key); } catch (err) { return clean(err); } });
+// the real macOS answer (Chromium's own permission check always says yes here, because of the handlers below)
+ipcMain.handle('glance:mic-status', () => process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('microphone') : 'granted');
 ipcMain.handle('glance:mic-access', async () => {
   if (process.platform !== 'darwin') return true;
   if (systemPreferences.getMediaAccessStatus('microphone') === 'granted') return true;

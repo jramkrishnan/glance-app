@@ -1,14 +1,16 @@
 /* Layout: a narrow reading companion. Header, a scrolling thread of snips, the composer pinned to the bottom. */
 :root{
-  --bg:#f5f7f7; --panel:#ffffff; --ink:#14202a; --muted:#5d6c73; --rule:#dce3e3; --accent:#0d6f66; --accent-ink:#ffffff; --accent-soft:#dff1ee; --rec:#d93b30; --err:#b3261e; --err-soft:#fbe7e5;
+  /* Frosted blue glass. The window blurs the desktop (macOS vibrancy); the page adds only a 10% blue tint,
+     so the panel is about 90% see-through while the blur keeps text readable. */
+  --bg:rgba(10,24,52,.30); --panel:rgba(120,170,255,.08); --ink:#eef4ff; --muted:#a9bddf; --rule:rgba(160,200,255,.20);
+  --accent:#5b9bff; --accent-ink:#ffffff; --accent-soft:rgba(91,155,255,.24); --rec:#ff6b6b; --err:#ffb3ad; --err-soft:rgba(255,90,80,.20);
+  --tint:rgba(40,100,220,.10);
   --body:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif; --mono:ui-monospace,"SF Mono",Menlo,monospace;
-  color-scheme:light;
+  color-scheme:dark;
 }
-@media (prefers-color-scheme: dark){:root{
-  --bg:#0e1416; --panel:#162024; --ink:#e7eeec; --muted:#93a4a8; --rule:#29373b; --accent:#6fe0cb; --accent-ink:#0b1a17; --accent-soft:#163430; --rec:#ff6b60; --err:#f07a70; --err-soft:#3d1a17; color-scheme:dark;}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--body);display:flex;flex-direction:column;overflow:hidden}
+body{background:var(--tint);border:1px solid rgba(160,200,255,.28);border-radius:14px;color:var(--ink);font:14px/1.5 var(--body);display:flex;flex-direction:column;overflow:hidden}
 .top,.settings,.pill,.composer{flex:none}
 button{font:500 13px var(--body);color:var(--ink);background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:6px 10px;cursor:pointer}
 button:hover{border-color:var(--accent)}
@@ -20,7 +22,7 @@ button:disabled{opacity:.5;cursor:default}
 kbd{font:11px var(--mono);border:1px solid var(--rule);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--bg);color:var(--ink)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .note{font-size:12px;color:var(--muted)}
-.top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--rule);background:var(--panel);-webkit-app-region:drag;user-select:none}
+.top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--rule);background:transparent;-webkit-app-region:drag;user-select:none}
 .top button,.top select,.top label{-webkit-app-region:no-drag}
 .brand{display:flex;align-items:center;gap:8px;font-weight:650;font-size:15px;margin-right:auto}
 .mark{width:18px;height:18px;border-radius:5px;background:conic-gradient(from 210deg,var(--accent),transparent 70%,var(--accent));border:2px solid var(--accent)}
@@ -36,7 +38,7 @@ legend{font-weight:600;margin-bottom:4px}
 .stack label{font-weight:600}
 .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 input[type=text],input[type=password]{flex:1;min-width:0;font:13px var(--mono);color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:8px;padding:6px 8px}
-.pill{display:flex;gap:8px;align-items:center;margin:8px 12px 0;padding:7px 12px;border-radius:999px;background:var(--ink);color:var(--bg);font-size:13px}
+.pill{display:flex;gap:8px;align-items:center;margin:8px 12px 0;padding:7px 12px;border-radius:999px;background:rgba(10,24,52,.55);color:var(--ink);border:1px solid var(--rule);font-size:13px}
 .pill[hidden]{display:none}
 .pill .pd{flex:none;width:9px;height:9px;border-radius:50%;background:var(--accent)}
 .pill.listening .pd{background:var(--rec);animation:p 1s infinite}
@@ -76,3 +78,9 @@ textarea{flex:1;min-width:0;resize:none;font:14px/1.4 var(--body);color:var(--in
 .mic.live{background:var(--rec);border-color:var(--rec);color:#fff}
 .send{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 
+select option{background:#14254a;color:var(--ink)}
+.row.end{justify-content:flex-end}
+.meter{height:8px;border-radius:999px;background:var(--bg);border:1px solid var(--rule);overflow:hidden}
+.meter[hidden]{display:none}
+#meterbar{display:block;height:100%;width:0;background:linear-gradient(90deg,#5b9bff,#7cf0d6);transition:width .08s linear}
+::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:rgba(160,200,255,.25);border-radius:8px}

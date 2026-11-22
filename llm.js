@@ -13,6 +13,15 @@ module.exports = (() => {
     const any = ok.filter(n => /flash/.test(n) && !/lite|live|tts|image|audio|embed|thinking/.test(n));
     return (best[0] || any[0] || 'models/gemini-2.5-flash').replace('models/', '');
   }
+  // Every Gemini chat model this key can use (no speech, image-generation or embedding models), best default first.
+  async function geminiModels(key) {
+    const j = await json(await fetch(GBASE + 'models?pageSize=200', { headers: { 'x-goog-api-key': key } }));
+    const list = (j.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /^models\/gemini-/.test(m.name) && !/tts|image|audio|embed|live/.test(m.name))
+      .map(m => ({ id: m.name.replace('models/', ''), name: m.displayName || m.name.replace('models/', '') }));
+    const best = await pickGeminiModel(key).catch(() => '');
+    return { models: list, recommended: best };
+  }
 
   async function gemini(s, system, msgs) {
     const body = {
@@ -58,7 +67,7 @@ module.exports = (() => {
   // Checks the key and returns the models it can use, preferred first.
   async function claudeModels(key) {
     const j = await cjson(await fetch(CBASE + 'models?limit=100', { headers: cHeaders(key) }));
-    return (j.data || []).map(m => m.id);
+    return (j.data || []).map(m => ({ id: m.id, name: m.display_name || m.id }));
   }
   async function claude(s, system, msgs) {
     const body = {
@@ -77,5 +86,5 @@ module.exports = (() => {
     if (s.provider === 'claude') return { text: await claude(s, system, msgs), used: s.claudeModel };
     return { text: await gemini(s, system, msgs), used: s.geminiModel };
   }
-  return { pickGeminiModel, claudeModels, chat };
+  return { pickGeminiModel, geminiModels, claudeModels, chat };
 })();

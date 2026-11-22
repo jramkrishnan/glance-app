@@ -1,5 +1,6 @@
-// Click to snip, drag to move, right-click for the menu.
+// Click to snip, drag to move, right-click for the menu (show panel, settings). Option+Shift+S also snips.
 const buddy = document.getElementById('buddy');
+const pupils = document.getElementById('pupils');
 let down = null, moved = false;
 buddy.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
@@ -12,11 +13,24 @@ buddy.addEventListener('pointermove', e => {
   if (Math.abs(e.screenX - down.x) + Math.abs(e.screenY - down.y) > 4) moved = true;
   if (moved) window.glance.drag({ phase: 'move', sx: e.screenX, sy: e.screenY });
 });
-buddy.addEventListener('pointerup', e => {
+buddy.addEventListener('pointerup', () => {
   if (!down) return;
   window.glance.drag({ phase: 'end' });
   const click = !moved; down = null;
   if (click) window.glance.snip();
 });
+buddy.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); window.glance.snip(); } });
 buddy.addEventListener('contextmenu', e => { e.preventDefault(); window.glance.menu(); });
-window.glance.onMood(m => { document.body.className = m; });
+
+// Eyes: follow the pointer while idle, look up while thinking, look straight at you while listening.
+let mood = 'idle';
+const lookAt = (x, y) => { pupils.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`; };
+window.glance.onLook(({ dx, dy }) => {
+  if (mood !== 'idle') return;
+  const d = Math.hypot(dx, dy) || 1, reach = Math.min(1, d / 220);
+  lookAt(dx / d * 3.2 * reach, dy / d * 3.6 * reach);
+});
+window.glance.onMood(m => {
+  mood = m; document.body.className = m;
+  if (m === 'thinking') lookAt(2.6, -3.4); else if (m === 'listening') lookAt(0, 0.5);
+});

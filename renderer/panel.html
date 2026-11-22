@@ -30,12 +30,10 @@
   <div id="apiBox" class="stack">
     <label for="akey">API key</label>
     <div class="row"><input id="akey" type="password" autocomplete="off" placeholder="Paste a Claude (sk-ant-…) or Gemini (AIza…) key"><button id="aconnect">Connect</button></div>
-    <div id="cmodelRow" class="stack" hidden>
-      <label for="cmodel">Claude model</label>
-      <select id="cmodel">
-        <option value="claude-haiku-5-5">Haiku 5.5: fastest and cheapest</option>
-        <option value="claude-sonnet-5-5">Sonnet 5.5: better on hard diagrams and math</option>
-      </select>
+    <div id="modelRow" class="stack" hidden>
+      <label for="model">Model</label>
+      <select id="model"></select>
+      <div class="note" id="modelhint"></div>
     </div>
     <div class="note" id="astatus">Not connected. The key is stored only in this browser.</div>
   </div>
@@ -47,9 +45,14 @@
     <div class="note" id="ostatus">Needs a model that can see images, such as gemma3:4b. Install with: ollama pull gemma3:4b</div>
   </div>
   <label class="check"><input id="speak" type="checkbox" checked> Read answers out loud</label>
-  <div class="row"><button id="micperm">Allow microphone</button><span class="note" id="micstatus"></span></div>
+  <div class="stack">
+    <div class="row"><button id="micperm" hidden>Allow microphone</button><button id="mictest">Test microphone</button><span class="note" id="micstatus"></span></div>
+    <div class="meter" id="meter" hidden><span id="meterbar"></span></div>
+    <div class="note" id="mictext"></div>
+  </div>
   <div class="note" id="voicestatus">Voice model: not loaded yet</div>
-  <div class="note">Shortcut anywhere: <kbd>⌥</kbd><kbd>⇧</kbd><kbd>S</kbd>. Right-click the bubble to hide this panel or quit.</div>
+  <div class="note">Shortcut anywhere: <kbd>⌥</kbd><kbd>⇧</kbd><kbd>S</kbd>. Click the buddy to show or hide this panel; right-click him to quit.</div>
+  <div class="row end"><button id="done" class="primary">Save</button></div>
 </section>
 
 <div id="pill" class="pill" hidden role="status" aria-live="polite"><span class="pd"></span><span id="pilltext"></span></div>
@@ -58,7 +61,7 @@
   <div id="empty" class="empty">
     <h1>Stay on the page. Snip, ask, keep reading.</h1>
     <ol>
-      <li>Click the floating buddy, press <kbd>⌥</kbd><kbd>⇧</kbd><kbd>S</kbd>, or use the button below.</li>
+      <li>Press <kbd>⌥</kbd><kbd>⇧</kbd><kbd>S</kbd> anywhere, or use the button below.</li>
       <li>Drag a box over the diagram, chart, formula or paragraph you are stuck on.</li>
       <li>Ask your question out loud while you select, or say nothing to get it explained. The microphone is only on during a snip.</li>
     </ol>
