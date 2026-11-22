@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
+<title>Glance: select an area</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#111;cursor:crosshair;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+img{position:fixed;inset:0;width:100vw;height:100vh;display:block;user-select:none;-webkit-user-drag:none}
+.dim{position:fixed;inset:0;background:rgba(10,14,20,.42);pointer-events:none}
+.box{position:fixed;border:2px solid #7cf0d6;box-shadow:0 0 0 9999px rgba(10,14,20,.5);display:none;pointer-events:none;border-radius:3px}
+.tip{position:fixed;top:40px;left:50%;transform:translateX(-50%);background:#0d1418;color:#eaf6f3;border-radius:999px;padding:9px 18px;display:flex;gap:10px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.35);pointer-events:none;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:#ff5d5d;animation:p 1s infinite}
+@keyframes p{50%{opacity:.3}}
+@media (prefers-reduced-motion: reduce){.dot{animation:none}}
+kbd{font:12px ui-monospace,Menlo,monospace;border:1px solid #4a5a60;border-radius:4px;padding:0 5px}
+</style></head>
+<body>
+<img id="shot" alt="">
+<div class="dim" id="dim"></div><div class="box" id="box"></div>
+<div class="tip"><span class="dot"></span><span>Drag over what you want explained. Ask out loud while you do. <kbd>Enter</kbd> whole screen · <kbd>Esc</kbd> cancel</span></div>
+<script src="overlay.js"></script>
+</body></html>

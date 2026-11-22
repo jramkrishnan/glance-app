@@ -1,0 +1,146 @@
+// Glance: a floating study buddy. Main process: windows, screen capture, shortcut, model calls.
+const { app, BrowserWindow, ipcMain, screen, desktopCapturer, globalShortcut, Menu, systemPreferences, shell, session, nativeTheme } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const llm = require('./llm');
+
+const BUBBLE = 76;
+let bubble = null, panel = null, overlay = null, snipping = false;
+const statePath = () => path.join(app.getPath('userData'), 'window-state.json');
+const readState = () => { try { return JSON.parse(fs.readFileSync(statePath(), 'utf8')); } catch (e) { return {}; } };
+const writeState = s => { try { fs.writeFileSync(statePath(), JSON.stringify({ ...readState(), ...s })); } catch (e) {} };
+
+function createBubble() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  const saved = readState().bubble;
+  const onScreen = saved && screen.getAllDisplays().some(d => saved.x >= d.bounds.x && saved.x < d.bounds.x + d.bounds.width && saved.y >= d.bounds.y && saved.y < d.bounds.y + d.bounds.height);
+  bubble = new BrowserWindow({
+    width: BUBBLE, height: BUBBLE, x: onScreen ? saved.x : wa.x + wa.width - BUBBLE - 24, y: onScreen ? saved.y : wa.y + Math.round(wa.height * 0.6),
+    frame: false, transparent: true, resizable: false, movable: true, hasShadow: false, skipTaskbar: true, focusable: true,
+    alwaysOnTop: true, fullscreenable: false, backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  bubble.setAlwaysOnTop(true, 'floating');
+  bubble.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  bubble.loadFile(path.join(__dirname, 'renderer', 'bubble.html'));
+}
+
+function panelBounds() {
+  const b = bubble ? bubble.getBounds() : null;
+  const d = b ? screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y + b.height / 2 }) : screen.getPrimaryDisplay();
+  const wa = d.workArea; const w = 420;
+  return { x: wa.x + wa.width - w - 12, y: wa.y + 12, width: w, height: wa.height - 24 };
+}
+function createPanel() {
+  panel = new BrowserWindow({
+    ...panelBounds(), show: false, frame: false, transparent: false, resizable: true, minWidth: 340, minHeight: 420,
+    alwaysOnTop: true, skipTaskbar: false, backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e1416' : '#f5f7f7', title: 'Glance', roundedCorners: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
+  });
+  panel.setAlwaysOnTop(true, 'floating');
+  panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  panel.loadFile(path.join(__dirname, 'renderer', 'panel.html'));
+  panel.on('close', e => { if (!app.isQuitting) { e.preventDefault(); panel.hide(); } });
+}
+function showPanel(opts = {}) {
+  if (!panel) return;
+  if (!panel.isVisible()) panel.setBounds(panelBounds());
+  if (opts.inactive) panel.showInactive(); else { panel.show(); panel.focus(); }
+}
+
+// ---------- snipping ----------
+async function startSnip() {
+  if (snipping) return;
+  snipping = true;
+  if (process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('screen') === 'denied') {
+    snipping = false;
+    showPanel(); panel.webContents.send('glance:error', 'Glance needs Screen Recording permission. Open System Settings > Privacy & Security > Screen Recording, turn on Glance (or Electron), then quit and reopen Glance.');
+    shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+    return;
+  }
+  const point = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(point);
+  showPanel({ inactive: true });
+  panel.webContents.send('glance:snip-start');
+  bubble.webContents.send('glance:mood', 'listening');
+  // keep Glance's own windows out of the picture
+  const panelWasVisible = panel.isVisible();
+  bubble.hide(); if (panelWasVisible) panel.setOpacity(0);
+  await new Promise(r => setTimeout(r, 140));
+  let shot;
+  try {
+    const size = { width: Math.round(display.bounds.width * display.scaleFactor), height: Math.round(display.bounds.height * display.scaleFactor) };
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+    const src = sources.find(s => String(s.display_id) === String(display.id)) || sources[0];
+    if (!src || src.thumbnail.isEmpty()) throw new Error('the screen capture came back empty');
+    shot = src.thumbnail.toDataURL();
+  } catch (e) {
+    bubble.showInactive(); panel.setOpacity(1); snipping = false;
+    panel.webContents.send('glance:error', 'Could not capture the screen (' + e.message + '). On a Mac, allow Glance in System Settings > Privacy & Security > Screen Recording, then reopen it.');
+    bubble.webContents.send('glance:mood', 'idle');
+    return;
+  }
+  panel.setOpacity(1);
+  overlay = new BrowserWindow({
+    x: display.bounds.x, y: display.bounds.y, width: display.bounds.width, height: display.bounds.height,
+    frame: false, transparent: false, resizable: false, movable: false, enableLargerThanScreen: true, hasShadow: false,
+    alwaysOnTop: true, skipTaskbar: true, fullscreenable: false, backgroundColor: '#111111', show: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlay.loadFile(path.join(__dirname, 'renderer', 'overlay.html'));
+  overlay.webContents.once('did-finish-load', () => { overlay.webContents.send('glance:shot', shot); overlay.show(); overlay.focus(); });
+  overlay.on('closed', () => { overlay = null; snipping = false; if (bubble) bubble.showInactive(); });
+}
+
+ipcMain.on('glance:crop', (e, image) => {
+  if (overlay) overlay.close();
+  showPanel();
+  panel.webContents.send('glance:crop', { id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), image, meta: { title: 'Snip from your screen', url: '' } });
+  bubble.webContents.send('glance:mood', 'thinking');
+});
+ipcMain.on('glance:cancel', () => { if (overlay) overlay.close(); if (panel) panel.webContents.send('glance:cancel'); bubble.webContents.send('glance:mood', 'idle'); });
+ipcMain.on('glance:snip', () => startSnip());
+ipcMain.on('glance:mood', (e, mood) => { if (bubble) bubble.webContents.send('glance:mood', mood); });
+ipcMain.on('glance:panel', (e, what) => { if (!panel) return; if (what === 'hide') panel.hide(); else if (what === 'toggle') { panel.isVisible() ? panel.hide() : showPanel(); } else showPanel(); });
+
+// bubble dragging: the bubble reports pointer moves in screen coordinates
+let dragOrigin = null;
+ipcMain.on('glance:drag', (e, d) => {
+  if (!bubble) return;
+  if (d.phase === 'start') { const [x, y] = bubble.getPosition(); dragOrigin = { x, y, sx: d.sx, sy: d.sy }; }
+  else if (d.phase === 'move' && dragOrigin) bubble.setPosition(Math.round(dragOrigin.x + d.sx - dragOrigin.sx), Math.round(dragOrigin.y + d.sy - dragOrigin.sy));
+  else if (d.phase === 'end') { dragOrigin = null; const [x, y] = bubble.getPosition(); writeState({ bubble: { x, y } }); }
+});
+ipcMain.on('glance:menu', () => {
+  Menu.buildFromTemplate([
+    { label: 'Snip and ask', accelerator: 'Alt+Shift+S', click: startSnip },
+    { label: panel && panel.isVisible() ? 'Hide panel' : 'Show panel', click: () => panel.isVisible() ? panel.hide() : showPanel() },
+    { label: 'Settings…', click: () => { showPanel(); panel.webContents.send('glance:settings'); } },
+    { type: 'separator' },
+    { label: 'Quit Glance', click: () => { app.isQuitting = true; app.quit(); } }
+  ]).popup({ window: bubble });
+});
+
+// ---------- model calls run here, so no browser CORS rules apply (Ollama works without OLLAMA_ORIGINS) ----------
+const clean = err => ({ error: err.message, status: err.status || 0 });
+ipcMain.handle('glance:chat', async (e, s, system, msgs) => { try { return await llm.chat(s, system, msgs); } catch (err) { return clean(err); } });
+ipcMain.handle('glance:claude-models', async (e, key) => { try { return { ids: await llm.claudeModels(key) }; } catch (err) { return clean(err); } });
+ipcMain.handle('glance:gemini-model', async (e, key) => { try { return { model: await llm.pickGeminiModel(key) }; } catch (err) { return clean(err); } });
+ipcMain.handle('glance:mic-access', async () => {
+  if (process.platform !== 'darwin') return true;
+  if (systemPreferences.getMediaAccessStatus('microphone') === 'granted') return true;
+  try { return await systemPreferences.askForMediaAccess('microphone'); } catch (e) { return false; }
+});
+
+app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(permission === 'media'));
+  session.defaultSession.setPermissionCheckHandler((wc, permission) => permission === 'media');
+  if (process.platform === 'darwin' && app.dock) app.dock.hide();
+  createBubble(); createPanel();
+  if (!globalShortcut.register('Alt+Shift+S', startSnip)) console.warn('Option+Shift+S is taken by another app');
+});
+app.on('before-quit', () => { app.isQuitting = true; });
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('window-all-closed', () => {});

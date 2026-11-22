@@ -1,0 +1,26 @@
+{
+  "name": "glance",
+  "productName": "Glance",
+  "version": "0.4.0",
+  "description": "A floating study buddy for your Mac: snip anything on screen, ask out loud, get it explained.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --mac --dir && codesign --force --deep --sign - --identifier com.glance.studybuddy dist/mac-arm64/Glance.app"
+  },
+  "devDependencies": {
+    "electron": "45.4.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.glance.studybuddy",
+    "productName": "Glance",
+    "mac": {
+      "category": "public.app-category.education",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Glance listens only while you are taking a snip, so you can ask your question out loud.",
+        "NSScreenCaptureUsageDescription": "Glance captures the screen when you take a snip so you can select what to ask about."
+      }
+    }
+  }
+}

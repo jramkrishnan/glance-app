@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glance</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https: data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; media-src 'self' blob: mediastream:">
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span><span>Glance</span></div>
+  <label class="lvl" for="level"><span class="sr">Explain for</span>
+    <select id="level">
+      <option value="beginner">Beginner</option>
+      <option value="student" selected>Student</option>
+      <option value="expert">Expert</option>
+    </select>
+  </label>
+  <button id="gear" class="icon" aria-label="Settings" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <button id="close" class="icon" aria-label="Hide panel" title="Hide (the bubble stays)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</header>
+
+<section id="settings" class="settings" hidden>
+  <fieldset>
+    <legend>Model</legend>
+    <label class="radio"><input type="radio" name="provider" value="api" checked> API key</label>
+    <label class="radio"><input type="radio" name="provider" value="ollama"> Local LLM (Ollama)</label>
+  </fieldset>
+  <div id="apiBox" class="stack">
+    <label for="akey">API key</label>
+    <div class="row"><input id="akey" type="password" autocomplete="off" placeholder="Paste a Claude (sk-ant-…) or Gemini (AIza…) key"><button id="aconnect">Connect</button></div>
+    <div id="cmodelRow" class="stack" hidden>
+      <label for="cmodel">Claude model</label>
+      <select id="cmodel">
+        <option value="claude-haiku-5-5">Haiku 5.5: fastest and cheapest</option>
+        <option value="claude-sonnet-5-5">Sonnet 5.5: better on hard diagrams and math</option>
+      </select>
+    </div>
+    <div class="note" id="astatus">Not connected. The key is stored only in this browser.</div>
+  </div>
+  <div id="ollamaBox" class="stack" hidden>
+    <label for="omodel">Model name</label>
+    <div class="row"><input id="omodel" type="text" value="gemma3:4b" autocomplete="off"><button id="otest">Test</button></div>
+    <label for="ourl">Ollama address</label>
+    <input id="ourl" type="text" value="http://localhost:11434" autocomplete="off">
+    <div class="note" id="ostatus">Needs a model that can see images, such as gemma3:4b. Install with: ollama pull gemma3:4b</div>
+  </div>
+  <label class="check"><input id="speak" type="checkbox" checked> Read answers out loud</label>
+  <div class="row"><button id="micperm">Allow microphone</button><span class="note" id="micstatus"></span></div>
+  <div class="note" id="voicestatus">Voice model: not loaded yet</div>
+  <div class="note">Shortcut anywhere: <kbd>⌥</kbd><kbd>⇧</kbd><kbd>S</kbd>. Right-click the bubble to hide this panel or quit.</div>
+</section>
+
+<div id="pill" class="pill" hidden role="status" aria-live="polite"><span class="pd"></span><span id="pilltext"></span></div>
+
+<main id="thread" class="thread" aria-live="polite">
+  <div id="empty" class="empty">
+    <h1>Stay on the page. Snip, ask, keep reading.</h1>
+    <ol>
+      <li>Click the floating buddy, press <kbd>⌥</kbd><kbd>⇧</kbd><kbd>S</kbd>, or use the button below.</li>
+      <li>Drag a box over the diagram, chart, formula or paragraph you are stuck on.</li>
+      <li>Ask your question out loud while you select, or say nothing to get it explained. The microphone is only on during a snip.</li>
+    </ol>
+    <p class="note">Works on anything on your screen: PDFs, slides, apps, videos. Follow-up questions keep the same picture in mind.</p>
+  </div>
+</main>
+
+<footer class="composer">
+  <button id="snip" class="primary snip">Snip and ask <span class="kbds"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>S</kbd></span></button>
+  <div class="ask">
+    <textarea id="q" rows="1" placeholder="Type a follow-up" aria-label="Type a follow-up"></textarea>
+    <button id="send" class="icon send" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+  </div>
+</footer>
+<script src="recorder.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>
