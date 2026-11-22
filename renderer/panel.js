@@ -3,7 +3,7 @@
   const $ = s => document.querySelector(s);
   const G = window.glance;
   const S = { provider: 'api', apiVendor: '', geminiKey: '', geminiModel: '', claudeKey: '', claudeModel: '', models: [], ollamaModel: 'gemma3:4b', ollamaUrl: 'http://localhost:11434', level: 'student', speak: true };
-  const state = { session: null, card: null, busy: false, handled: new Set(), rec: null, snipTimer: null };
+  const state = { session: null, card: null, busy: false, handled: new Set(), rec: null, snipTimer: null, listening: null, micError: null };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const llmSettings = () => ({ ...S, provider: S.provider === 'ollama' ? 'ollama' : S.apiVendor });
 
@@ -67,6 +67,7 @@ For follow-up questions, keep referring to the same image. Answers are also read
   function openSettings(open) { $('#settings').hidden = !open; $('#gear').setAttribute('aria-expanded', String(open)); if (!open) stopMicTest(); }
   $('#gear').onclick = () => openSettings($('#settings').hidden);
   $('#close').onclick = () => G.panel('hide');
+  G.onHidden(() => speechSynthesis.cancel());
   $('#done').onclick = () => { save(); openSettings(false); pill('ready', 'Saved. Press ⌥⇧S or Snip and ask to start.', 2500); };
   G.onSettings(() => openSettings(true));
   document.querySelectorAll('input[name=provider]').forEach(r => r.onchange = () => { S.provider = r.value; showProvider(); fillModels(); save(); });
@@ -185,50 +186,67 @@ For follow-up questions, keep referring to the same image. Answers are also read
   document.addEventListener('keydown', e => { if (e.key === 'Escape') speechSynthesis.cancel(); });
 
   // ---------- microphone: on only while a snip is in progress ----------
+  // The mic opens when the snip starts (so it is warm), but Penn only asks for a question once the crop is done:
+  // 5 quiet seconds means "just explain it"; once you talk, he keeps listening until you pause for 2 seconds.
+  const ASK_WINDOW = 5000, END_PAUSE = 2000, MAX_LISTEN = 60000;
   async function startListening() {
-    stopListening();
+    stopListening(); state.micError = null;
     const ok = await G.micAccess();
-    if (!ok) { pill('error', 'Microphone not allowed. Open settings and press Allow microphone. You can still type.', 6000); return; }
+    if (!ok) { state.micError = 'Microphone not allowed. Open settings and press Allow microphone. You can still type.'; return; }
     const r = new window.Recorder();
-    try { await r.start(); } catch (e) { pill('error', 'Could not open the microphone: ' + e.message, 5000); return; }
-    state.rec = r;
-    r.onLevel = () => { if (r.spoke) pill('listening', 'Hearing you…'); };
-    pill('listening', 'Listening during this snip. Ask your question, or stay quiet.');
-    clearTimeout(state.snipTimer); state.snipTimer = setTimeout(stopListening, 30000); // never leave it on
+    try { await r.start(); } catch (e) { state.micError = 'Could not open the microphone: ' + e.message; return; }
+    state.rec = r; state.micError = null;
+    clearTimeout(state.snipTimer); state.snipTimer = setTimeout(stopListening, 120000); // never leave it on if the snip is abandoned
   }
   function stopListening() { clearTimeout(state.snipTimer); const r = state.rec; state.rec = null; return r ? { audio: r.stop(), spoke: r.spoke } : null; }
   function waitForQuestion(cropAt) {
     return new Promise(res => {
-      const t = setInterval(() => {
+      let shown = '';
+      const show = (text, kind) => { if (text !== shown) { shown = text; G.say({ text, kind }); } };
+      let t;
+      const finish = () => { clearInterval(t); state.waiting = null; res(stopListening()); };
+      state.waiting = finish; // clicking the buddy means "that's my question, go"
+      t = setInterval(() => {
         const r = state.rec, now = Date.now();
-        if (!r) { clearInterval(t); return res(null); }
-        const done = r.spoke ? now - r.lastSpeech > 1300 : now - cropAt > 2500;
-        if (done || now - cropAt > 12000) { clearInterval(t); res(stopListening()); }
-      }, 120);
+        if (!r) { clearInterval(t); state.waiting = null; return res(null); }
+        // talking counts if it is happening now, or was still going right as the crop finished
+        const talking = r.spoke && r.lastSpeech > cropAt - END_PAUSE;
+        let done;
+        if (talking) { show('Hearing you…', 'hearing'); done = now - r.lastSpeech > END_PAUSE; }
+        else { const left = Math.ceil((ASK_WINDOW - (now - cropAt)) / 1000); show('Listening… ask me (' + Math.max(1, left) + ')', 'listening'); done = now - cropAt >= ASK_WINDOW; }
+        if (done || now - cropAt > MAX_LISTEN) finish();
+      }, 150);
     });
   }
 
   // ---------- snipping ----------
+  G.onBuddy(() => { if (state.waiting) state.waiting(); else G.snip(); });
   $('#snip').onclick = () => { if (!ready()) { openSettings(true); return pill('error', 'Connect a model first.', 3000); } G.snip(); };
-  G.onSnipStart(() => { if (!ready()) { G.cancel(); G.panel('show'); openSettings(true); pill('error', 'Connect a model first.', 3000); return; } speechSynthesis.cancel(); startListening(); });
-  G.onCancel(() => { stopListening(); pill('', ''); G.mood('idle'); });
-  G.onError(msg => { stopListening(); pill('error', msg, 9000); G.mood('idle'); });
+  G.onSnipStart(() => {
+    if (!ready()) { G.cancel(); G.panel('show'); openSettings(true); pill('error', 'Connect a model first.', 3000); return; }
+    speechSynthesis.cancel(); pill('', ''); state.listening = startListening();
+  });
+  G.onCancel(() => { stopListening(); pill('', ''); G.say(null); G.mood('idle'); });
+  G.onError(msg => { stopListening(); G.say(null); G.panel('show'); pill('error', msg, 9000); G.mood('idle'); });
   G.onCrop(async msg => {
     if (!msg || state.handled.has(msg.id)) return; state.handled.add(msg.id);
     const cropAt = Date.now();
     state.session = { image: msg.image, msgs: [] };
     const card = newCard(msg.image);
-    let q = '';
+    await state.listening; // a very quick crop can land before the mic has finished opening
+    let q = '', note = state.micError;
     if (state.rec) {
-      pill('listening', state.rec.spoke ? 'Hearing you…' : 'Got the picture. Ask now, or stay quiet to get it explained.');
+      G.mood('listening');
       const got = await waitForQuestion(cropAt);
       if (got && got.spoke && got.audio.length > 4000) {
-        pill('thinking', 'Turning your question into text on this Mac…');
-        try { q = await (await voiceModel()).transcribe(got.audio); }
-        catch (e) { pill('error', 'Could not understand the audio (' + e.message + '). Explaining the snip instead.', 4000); }
+        G.mood('thinking'); G.say({ text: 'Got it, one sec…', kind: 'thinking' });
+        try { q = await (await voiceModel()).transcribe(got.audio); if (!q) note = 'Could not make out the words, so here is an explanation of the snip.'; }
+        catch (e) { note = 'Could not understand the audio (' + e.message + '). Explaining the snip instead.'; }
       }
     }
-    ask(q || 'Explain this.', q ? 'voice' : 'default', card);
+    G.say(null); G.panel('show');
+    await ask(q || 'Explain this.', q ? 'voice' : 'default', card);
+    if (note) pill('error', note, 6000);
   });
 
   // ---------- thread ----------
@@ -240,6 +258,14 @@ For follow-up questions, keep referring to the same image. Answers are also read
       return '<p>' + lines.map(l => l.replace(/^\s*[-•*]\s+/, '• ')).join('<br>') + '</p>';
     }).join('');
   }
+  const EMPTY = $('#empty').outerHTML;
+  function newChat() {
+    speechSynthesis.cancel();
+    state.session = null; state.card = null; state.busy = false; // an answer still on its way is dropped (see ask)
+    $('#thread').innerHTML = EMPTY; $('#q').value = '';
+    pill('ready', 'New chat. Snip something to start.', 2200); G.mood('idle');
+  }
+  $('#newchat').onclick = newChat;
   function newCard(image) {
     $('#empty') && $('#empty').remove();
     const c = document.createElement('article'); c.className = 'snipcard';
@@ -256,7 +282,7 @@ For follow-up questions, keep referring to the same image. Answers are also read
     ['Copy', null]
   ];
   async function ask(text, how, card) {
-    text = (text || '').trim(); if (!text || state.busy) return;
+    text = (text || '').trim(); if (!text || (state.busy && state.busy === state.session)) return;
     if (!state.session) { pill('error', 'Snip something first, then ask about it.', 3500); return; }
     if (!ready()) { openSettings(true); return pill('error', 'Connect a model first.', 3000); }
     card = card || state.card;
@@ -266,12 +292,13 @@ For follow-up questions, keep referring to the same image. Answers are also read
     const qEl = document.createElement('div'); qEl.className = 'q'; qEl.innerHTML = esc(text) + (label ? `<span class="how">${label}</span>` : '');
     const aEl = document.createElement('div'); aEl.className = 'a'; aEl.innerHTML = '<span class="typing">Thinking…</span>';
     turns.append(qEl, aEl); scrollEnd();
-    state.busy = true; G.mood('thinking');
+    state.busy = state.session; G.mood('thinking');
     pill('thinking', (S.provider === 'ollama' ? S.ollamaModel + ' on this Mac' : S.apiVendor === 'claude' ? 'Claude' : 'Gemini') + ' is looking at your snip…' + (S.provider === 'ollama' ? ' The first answer can take up to a minute.' : ''));
     const sess = state.session;
     const userMsg = { role: 'user', text };
     if (!sess.msgs.length) userMsg.image = sess.image;
     const res = await G.chat(llmSettings(), systemPrompt(), [...sess.msgs, userMsg]);
+    if (state.session !== sess) { if (!state.busy || state.busy === sess) { state.busy = false; G.mood('idle'); } return; } // the chat was cleared or replaced meanwhile
     if (res.error) {
       aEl.className = 'a err'; aEl.textContent = 'No answer: ' + res.error;
       pill('error', 'The model did not answer.', 4000);

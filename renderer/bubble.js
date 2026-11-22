@@ -1,4 +1,4 @@
-// Click to snip, drag to move, right-click for the menu (show panel, settings). Option+Shift+S also snips.
+// Click to snip (or to hide the panel when it is open), drag to move, right-click for the menu (show panel, settings). Option+Shift+S also snips.
 const buddy = document.getElementById('buddy');
 const pupils = document.getElementById('pupils');
 let down = null, moved = false;
@@ -17,9 +17,9 @@ buddy.addEventListener('pointerup', () => {
   if (!down) return;
   window.glance.drag({ phase: 'end' });
   const click = !moved; down = null;
-  if (click) window.glance.snip();
+  if (click) window.glance.buddy();
 });
-buddy.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); window.glance.snip(); } });
+buddy.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); window.glance.buddy(); } });
 buddy.addEventListener('contextmenu', e => { e.preventDefault(); window.glance.menu(); });
 
 // Eyes: follow the pointer while idle, look up while thinking, look straight at you while listening.

@@ -5,7 +5,7 @@ const fs = require('fs');
 const llm = require('./llm');
 
 const BUBBLE_W = 96, BUBBLE_H = 132;
-let bubble = null, panel = null, overlay = null, snipping = false, snipAborted = false;
+let bubble = null, panel = null, overlay = null, sayWin = null, snipping = false, snipAborted = false;
 const statePath = () => path.join(app.getPath('userData'), 'window-state.json');
 const readState = () => { try { return JSON.parse(fs.readFileSync(statePath(), 'utf8')); } catch (e) { return {}; } };
 const writeState = s => { try { fs.writeFileSync(statePath(), JSON.stringify({ ...readState(), ...s })); } catch (e) {} };
@@ -33,6 +33,35 @@ function createBubble() {
   }, 60);
 }
 
+// ---------- Penn's speech bubble: a click-through card that floats above the buddy ----------
+const SAY_W = 230, SAY_H = 64;
+function sayBounds() {
+  const b = bubble.getBounds(), wa = screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y }).workArea;
+  let x = Math.round(b.x + b.width / 2 - SAY_W / 2), y = b.y - SAY_H + 6;
+  x = Math.max(wa.x + 4, Math.min(x, wa.x + wa.width - SAY_W - 4));
+  if (y < wa.y) y = b.y + b.height; // no room above: sit below the buddy
+  return { x, y, width: SAY_W, height: SAY_H };
+}
+function createSay() {
+  sayWin = new BrowserWindow({
+    ...sayBounds(), show: false, frame: false, transparent: true, resizable: false, movable: false, focusable: false,
+    hasShadow: false, skipTaskbar: true, alwaysOnTop: true, fullscreenable: false, backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  sayWin.setIgnoreMouseEvents(true);
+  sayWin.setAlwaysOnTop(true, 'floating');
+  sayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  sayWin.loadFile(path.join(__dirname, 'renderer', 'say.html'));
+}
+function say(msg) {
+  if (!sayWin || sayWin.isDestroyed()) return;
+  if (!msg || !msg.text) { sayWin.webContents.send('glance:say', null); setTimeout(() => { if (sayWin && !sayWin.isDestroyed()) sayWin.hide(); }, 160); return; }
+  sayWin.setBounds(sayBounds());
+  sayWin.webContents.send('glance:say', msg);
+  if (!sayWin.isVisible()) sayWin.showInactive();
+}
+ipcMain.on('glance:say', (e, msg) => say(msg));
+
 function panelBounds() {
   const b = bubble ? bubble.getBounds() : null;
   const d = b ? screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y + b.height / 2 }) : screen.getPrimaryDisplay();
@@ -56,6 +85,7 @@ function createPanel() {
   panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   panel.loadFile(path.join(__dirname, 'renderer', 'panel.html'));
   panel.on('close', e => { if (!app.isQuitting) { e.preventDefault(); panel.hide(); } });
+  panel.on('hide', () => panel.webContents.send('glance:hidden')); // stop reading aloud
 }
 function showPanel(opts = {}) {
   if (!panel) return;
@@ -112,12 +142,13 @@ async function startSnip() {
 
 ipcMain.on('glance:crop', (e, image) => {
   if (overlay) overlay.close();
-  showPanel();
+  // the panel opens itself once Penn has finished listening for a question
   panel.webContents.send('glance:crop', { id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), image, meta: { title: 'Snip from your screen', url: '' } });
-  bubble.webContents.send('glance:mood', 'thinking');
 });
-ipcMain.on('glance:cancel', () => { if (snipping && !overlay) { snipAborted = true; bubble.webContents.send('glance:mood', 'idle'); return; } if (overlay) overlay.close(); if (panel) panel.webContents.send('glance:cancel'); bubble.webContents.send('glance:mood', 'idle'); });
+ipcMain.on('glance:cancel', () => { say(null); if (snipping && !overlay) { snipAborted = true; bubble.webContents.send('glance:mood', 'idle'); return; } if (overlay) overlay.close(); if (panel) panel.webContents.send('glance:cancel'); bubble.webContents.send('glance:mood', 'idle'); });
 ipcMain.on('glance:snip', () => startSnip());
+// buddy click: hide the panel if it is open; otherwise the panel decides (finish listening early, or start a snip)
+ipcMain.on('glance:buddy', () => { if (!panel) return; if (panel.isVisible() && panel.getOpacity() > 0) panel.hide(); else panel.webContents.send('glance:buddy'); });
 ipcMain.on('glance:mood', (e, mood) => { if (bubble) bubble.webContents.send('glance:mood', mood); });
 ipcMain.on('glance:panel', (e, what) => { if (!panel) return; if (what === 'hide') panel.hide(); else if (what === 'toggle') { panel.isVisible() ? panel.hide() : showPanel(); } else showPanel(); });
 
@@ -126,7 +157,7 @@ let dragOrigin = null;
 ipcMain.on('glance:drag', (e, d) => {
   if (!bubble) return;
   if (d.phase === 'start') { const [x, y] = bubble.getPosition(); dragOrigin = { x, y, sx: d.sx, sy: d.sy }; }
-  else if (d.phase === 'move' && dragOrigin) bubble.setPosition(Math.round(dragOrigin.x + d.sx - dragOrigin.sx), Math.round(dragOrigin.y + d.sy - dragOrigin.sy));
+  else if (d.phase === 'move' && dragOrigin) { bubble.setPosition(Math.round(dragOrigin.x + d.sx - dragOrigin.sx), Math.round(dragOrigin.y + d.sy - dragOrigin.sy)); if (sayWin && sayWin.isVisible()) sayWin.setBounds(sayBounds()); }
   else if (d.phase === 'end') { dragOrigin = null; const [x, y] = bubble.getPosition(); writeState({ bubble: { x, y } }); }
 });
 ipcMain.on('glance:menu', () => {
@@ -157,7 +188,7 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(permission === 'media'));
   session.defaultSession.setPermissionCheckHandler((wc, permission) => permission === 'media');
   if (process.platform === 'darwin' && app.dock) app.dock.hide();
-  createBubble(); createPanel();
+  createBubble(); createPanel(); createSay();
   if (!globalShortcut.register('Alt+Shift+S', startSnip)) console.warn('Option+Shift+S is taken by another app');
 });
 app.on('before-quit', () => { app.isQuitting = true; });

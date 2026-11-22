@@ -3,11 +3,13 @@ const { contextBridge, ipcRenderer } = require('electron');
 const on = ch => cb => ipcRenderer.on(ch, (e, ...a) => cb(...a));
 contextBridge.exposeInMainWorld('glance', {
   snip: () => ipcRenderer.send('glance:snip'),
+  buddy: () => ipcRenderer.send('glance:buddy'),
   crop: image => ipcRenderer.send('glance:crop', image),
   cancel: () => ipcRenderer.send('glance:cancel'),
   drag: d => ipcRenderer.send('glance:drag', d),
   menu: () => ipcRenderer.send('glance:menu'),
   mood: m => ipcRenderer.send('glance:mood', m),
+  say: msg => ipcRenderer.send('glance:say', msg),
   panel: what => ipcRenderer.send('glance:panel', what),
   chat: (s, system, msgs) => ipcRenderer.invoke('glance:chat', s, system, msgs),
   claudeModels: key => ipcRenderer.invoke('glance:claude-models', key),
@@ -22,5 +24,8 @@ contextBridge.exposeInMainWorld('glance', {
   onError: on('glance:error'),
   onMood: on('glance:mood'),
   onLook: on('glance:look'),
+  onSay: on('glance:say'),
+  onBuddy: on('glance:buddy'),
+  onHidden: on('glance:hidden'),
   onSettings: on('glance:settings')
 });
