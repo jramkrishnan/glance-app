@@ -525,27 +525,42 @@ For follow-up questions, keep referring to the same image. Answers are also read
     return t;
   }
   const boldTerms = text => [...new Set([...String(text).matchAll(/\*\*(.+?)\*\*/g)].map(m => m[1].trim()).filter(t => t.length <= 60))];
-  // turns -> note sections; a question nobody asked becomes "Explanation"
-  const noteSections = turns => turns.map(t => ({ heading: t.how === 'default' ? 'Explanation' : t.q, text: t.a }));
-  async function draftNote(sess, how) {
-    // no answer yet: one call to the current model for a short note about the snip
-    const prompt = `Make a short study note about this${sess.image ? ' snip' : ''}. The reader is ${LEVEL[S.level]}\n` +
-      'Reply with JSON only: {"title":"under 8 words","bullets":["3 to 5 bullets, each under 25 words"],"keyTerms":["2 to 6 key terms"]}';
-    const msgs = [{ role: 'user', text: prompt, ...(sess.image ? { image: sess.image } : {}) }];
-    const res = await G.chat(llmSettings(), 'You write concise, accurate study notes. You reply with valid JSON only.', msgs);
+  // One call to the current model for a note as JSON: a short title, a few key points, key terms.
+  const NOTE_JSON = 'Reply with JSON only: {"title":"2 to 5 words, like a notebook heading","bullets":["3 to 5 key points, each under 25 words"],"keyTerms":["2 to 6 key terms"]}';
+  async function noteJSON(prompt, image) {
+    const msgs = [{ role: 'user', text: prompt + '\n' + NOTE_JSON, ...(image ? { image } : {}) }];
+    const res = await G.chat(llmSettings(), 'You write concise, accurate study notes. You keep only what matters. You reply with valid JSON only.', msgs);
     if (res.error) throw new Error(res.error);
     let j;
     try { j = JSON.parse(res.text.replace(/^[\s\S]*?(\{[\s\S]*\})[\s\S]*$/, '$1')); } catch (e) { throw new Error('the model did not return a usable note'); }
     const bullets = (Array.isArray(j.bullets) ? j.bullets : []).map(String).filter(Boolean).slice(0, 5);
     if (!bullets.length) throw new Error('the model did not return any note points');
-    const note = { title: String(j.title || 'Glance note'), bullets, keyTerms: (Array.isArray(j.keyTerms) ? j.keyTerms : []).map(String).slice(0, 6) };
+    return { title: shortTitle(j.title), bullets, keyTerms: (Array.isArray(j.keyTerms) ? j.keyTerms : []).map(String).filter(Boolean).slice(0, 6), used: res.used };
+  }
+  // a notebook-style heading: at most 6 words, no trailing punctuation
+  const shortTitle = t => String(t || '').replace(/[*#`"]/g, '').trim().split(/\s+/).slice(0, 6).join(' ').replace(/[.,;:!?-]+$/, '') || 'Glance note';
+  // no model to summarise with: first sentence of each answer, bold words as key terms
+  function plainSummary(sess, turns) {
+    const first = t => String(t).replace(/\*\*/g, '').replace(/^\s*[-•*]\s+/gm, '').split(/(?<=[.!?])\s+|\n+/).map(x => x.trim()).find(x => x.length > 15) || '';
+    return { title: shortTitle(sess.title || titleFor(turns[0])), bullets: turns.map(t => first(t.a)).filter(Boolean).slice(0, 5), keyTerms: boldTerms(turns.map(t => t.a).join(' ')).slice(0, 6) };
+  }
+  // the chat so far -> a short note with only the important points (not the whole conversation)
+  async function summarizeTurns(sess, turns) {
+    if (!ready()) return plainSummary(sess, turns);
+    const chat = turns.map(t => (t.how === 'default' ? '' : `Q: ${t.q}\n`) + `A: ${String(t.a).slice(0, 6000)}`).join('\n\n');
+    return noteJSON(`Summarise this study conversation into a short note with only the important points. The reader is ${LEVEL[S.level]}\n\n${chat}`);
+  }
+  async function draftNote(sess, how) {
+    // no answer yet: one call to the current model for a short note about the snip
+    const note = await noteJSON(`Make a short study note about this${sess.image ? ' snip' : ''}. The reader is ${LEVEL[S.level]}`, sess.image);
+    const { bullets } = note;
     // show it in the chat too, and keep it with the conversation (and history)
     const text = `**${note.title}**\n\n` + bullets.map(b => '- ' + b).join('\n') + (note.keyTerms.length ? `\n\nKey terms: ${note.keyTerms.join(', ')}` : '');
     const turns = state.card.querySelector('.turns'); turns.querySelectorAll('.acts').forEach(a => a.remove());
-    const a = document.createElement('div'); a.className = 'a'; a.innerHTML = answerHTML(text, res.used);
+    const a = document.createElement('div'); a.className = 'a'; a.innerHTML = answerHTML(text, note.used);
     turns.append(qNode('Make a note', how === 'voice' ? 'voice' : 'action'), a); addActs(turns, text); scrollEnd();
     sess.msgs.push({ role: 'user', text: 'Make a short study note about this.' }, { role: 'model', text });
-    sess.turns.push({ q: 'Make a note', how: how === 'voice' ? 'voice' : 'action', a: text, used: res.used, note: true });
+    sess.turns.push({ q: 'Make a note', how: how === 'voice' ? 'voice' : 'action', a: text, used: note.used, note: true });
     sess.title = sess.title || note.title; // so history shows the note's title, not "Make a note"
     persist(sess);
     return note;
@@ -569,9 +584,9 @@ For follow-up questions, keep referring to the same image. Answers are also read
         note = { title: n.title, sections: [{ bullets: n.bullets }], keyTerms: n.keyTerms };
       } else {
         if (!fresh.length) { pill('ready', 'Already saved to Notes. New answers in this chat will be added next time.', 3500); return; }
-        note = { title: sess.title || titleFor(sess.turns[0]), sections: noteSections(fresh.filter(t => !t.note)), keyTerms: boldTerms(fresh.map(t => t.a).join(' ')) };
-        // a note made by "Make a note" goes in as its bullets, not as an answer block
-        for (const t of fresh.filter(t => t.note)) note.sections.push({ text: t.a });
+        pill('thinking', 'Summarising the key points…');
+        const n = await summarizeTurns(sess, fresh);
+        note = { title: n.title, sections: [{ bullets: n.bullets }], keyTerms: n.keyTerms };
       }
       if (!sameNote && sess.image) note.image = sess.image; // the snip goes in once per note
       const r = await G.saveNote(note, target ? 'append' : 'new', target);
