@@ -318,6 +318,8 @@ For follow-up questions, keep referring to the same image. Answers are also read
       b.onclick = () => prompt ? ask(prompt, 'action') : navigator.clipboard.writeText(text).then(() => pill('ready', 'Copied.', 1500));
       acts.appendChild(b);
     }
+    const sb = document.createElement('button'); sb.textContent = 'Summarize chat'; sb.title = 'Summarize the whole chat here and add it to this chat\'s note in Notes';
+    sb.onclick = () => summarizeChat(); acts.appendChild(sb);
     const nb = document.createElement('button'); nb.textContent = 'Save to Notes'; nb.onclick = () => saveToNotes('button', 'button');
     acts.appendChild(nb);
     turns.appendChild(acts);
@@ -614,12 +616,12 @@ For follow-up questions, keep referring to the same image. Answers are also read
         const before = sess.turns.length, n = await draftNote(sess, how);
         note = { title: n.title, sections: [{ bullets: n.bullets }], keyTerms: n.keyTerms };
         fresh = sess.turns.slice(from, before); // earlier answers not in the note yet go in too
-        if (fresh.length) { const m = await summarizeTurns(sess, fresh); note.sections.unshift({ bullets: m.bullets }); note.keyTerms = [...new Set([...m.keyTerms, ...note.keyTerms])]; }
+        if (fresh.some(t => !t.summary)) { const m = await summarizeTurns(sess, fresh.filter(t => !t.summary)); note.sections.unshift({ bullets: m.bullets }); note.keyTerms = [...new Set([...m.keyTerms, ...note.keyTerms])]; }
         fresh = sess.turns.slice(from);
       } else {
-        if (!fresh.length) { pill('ready', 'Already saved to Notes. New answers in this chat will be added next time.', 3500); return; }
+        if (!fresh.some(t => !t.summary)) { pill('ready', 'Already saved to Notes. New answers in this chat will be added next time.', 3500); return; }
         pill('thinking', 'Summarising the key points…');
-        const n = await summarizeTurns(sess, fresh);
+        const n = await summarizeTurns(sess, fresh.filter(t => !t.summary));
         note = { title: n.title, sections: [{ bullets: n.bullets }], keyTerms: n.keyTerms };
       }
       // each snip goes into the note once: the chat's first snip with a new note, later snips with their part
@@ -635,6 +637,59 @@ For follow-up questions, keep referring to the same image. Answers are also read
     } catch (e) {
       pill('error', e.message, 12000);
     } finally { state.noting = false; G.mood('idle'); }
+  }
+
+  // ---------- Summarize chat: the whole session in one summary, shown here and added to the chat's note ----------
+  // Unlike Save to Notes (which adds only what is new), this always covers every answer in the chat.
+  // It goes into this chat's note under "Summary of entire session" (a new note only if the chat has none), without images.
+  const lastA = sess => (sess.turns[sess.turns.length - 1] || {}).a || '';
+  async function summarizeChat() {
+    const sess = state.session;
+    if (!sess || !sess.turns.some(t => !t.summary)) return pill('error', 'Ask something first, then summarize the chat.', 3000);
+    if (state.noting || (state.busy && state.busy === sess)) return pill('thinking', 'Busy. Try again in a moment.', 2500);
+    if (!ready()) { openSettings(true); return pill('error', 'Connect a model first.', 3000); }
+    state.noting = true; state.busy = sess; G.mood('thinking'); pill('thinking', 'Summarizing the whole chat…');
+    const turns = state.card.querySelector('.turns'); turns.querySelectorAll('.acts').forEach(a => a.remove());
+    const aEl = document.createElement('div'); aEl.className = 'a'; aEl.innerHTML = '<span class="typing">Summarizing…</span>';
+    turns.append(qNode('Summarize the whole chat', 'action'), aEl); scrollEnd();
+    let text = '';
+    try {
+      const all = sess.turns.filter(t => !t.summary);
+      const chat = all.map(t => (t.how === 'default' ? '' : `Q: ${t.q}\n`) + `A: ${String(t.a).slice(0, 3000)}`).join('\n\n');
+      const prompt = `Summarize this entire study session: every topic and snip in it, not just the last answer. The reader is ${LEVEL[S.level]}\n` +
+        'Reply with JSON only: {"title":"2 to 5 words","overview":"1 or 2 sentences on what the session covered","bullets":["4 to 8 key points across the whole session, each under 25 words"],"keyTerms":["3 to 8 key terms"]}\n\n' + chat;
+      const req = state.req = { id: 's' + Date.now() + Math.random().toString(36).slice(2, 6), sess }; sendMode();
+      const res = await G.chat(llmSettings(), 'You write concise, accurate study summaries. You reply with valid JSON only.', [{ role: 'user', text: prompt }], req.id);
+      if (state.req === req) state.req = null;
+      sendMode();
+      if (state.session !== sess) return;
+      if (res.stopped) { aEl.className = 'a stopped'; aEl.textContent = 'Stopped.'; addActs(turns, lastA(sess)); pill('ready', 'Stopped.', 2000); return; }
+      if (res.error) throw new Error(res.error);
+      let j; try { j = JSON.parse(res.text.replace(/^[\s\S]*?(\{[\s\S]*\})[\s\S]*$/, '$1')); } catch (e) { throw new Error('the model did not return a usable summary'); }
+      const title = shortTitle(j.title), overview = String(j.overview || '').trim();
+      const bullets = (Array.isArray(j.bullets) ? j.bullets : []).map(String).filter(Boolean).slice(0, 8);
+      const keyTerms = (Array.isArray(j.keyTerms) ? j.keyTerms : []).map(String).filter(Boolean).slice(0, 8);
+      if (!bullets.length) throw new Error('the model did not return any summary points');
+      text = `**Summary of entire session: ${title}**\n\n` + (overview ? overview + '\n\n' : '') + bullets.map(b => '- ' + b).join('\n') + (keyTerms.length ? `\n\nKey terms: ${keyTerms.join(', ')}` : '');
+      aEl.innerHTML = answerHTML(text, res.used); addActs(turns, text); scrollEnd();
+      sess.msgs.push({ role: 'user', text: 'Summarize this entire study session.' }, { role: 'model', text });
+      sess.turns.push({ q: 'Summarize the whole chat', how: 'action', a: text, used: res.used, summary: true });
+      persist(sess);
+      // into Notes: appended to this chat's note, or a new note if the chat has none yet; no images
+      pill('thinking', 'Adding the summary to Notes…');
+      const target = sess.noteId || '';
+      const sections = [{ heading: target ? title : 'Summary of entire session', ...(overview ? { text: overview } : {}) }, { bullets }];
+      const r = await G.saveNote({ title: target ? 'Summary of entire session' : title, sections, keyTerms, images: [] }, target ? 'append' : 'new', target);
+      if (r.error) throw new Error('The summary is here, but it could not go into Notes: ' + r.error);
+      const { id, appended } = r.ok;
+      sess.noteId = id; sess.notedTurns = sess.turns.length; state.lastNoteId = id; // the summary covers everything so far
+      persist(sess);
+      pill('ready', appended ? 'Summary added to your note in Notes (Glance folder).' : 'Summary saved to a new note in Notes (Glance folder).', 4000);
+      G.say({ text: 'Summary saved!', kind: 'happy' }); setTimeout(() => G.say(null), 2200);
+    } catch (e) {
+      if (!text) { aEl.className = 'a err'; aEl.textContent = 'No summary: ' + e.message; addActs(turns, lastA(sess)); }
+      pill('error', e.message, 12000);
+    } finally { state.noting = false; if (state.busy === sess) state.busy = false; G.mood('idle'); }
   }
 
   // ---------- composer: Enter or the send button sends; nothing goes out before that ----------

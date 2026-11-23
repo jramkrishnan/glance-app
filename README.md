@@ -26,7 +26,7 @@ The first time you speak, Glance downloads a small speech model (Whisper, about 
 - **Drag Clippy** to move him; he remembers where you left him. **Right-click** him for: Snip and ask, Show/Hide panel, Settings, Quit.
 
 ### The answer panel
-- Answers appear in a frosted panel beside Clippy. Under each answer: **Simpler**, **Go deeper**, **Example**, **Quiz me** (one check question), **Copy** and **Save to Notes**.
+- Answers appear in a frosted panel beside Clippy. Under each answer: **Simpler**, **Go deeper**, **Example**, **Quiz me** (one check question), **Copy**, **Summarize chat** and **Save to Notes**.
 - Type follow-up questions in the box at the bottom.
 - **Stop**: while the model is answering, the send arrow turns into a red stop button. Click it (or press **Esc**) to cancel. Your question goes back into the box so you can change it and ask again. Starting a new chat or opening another one also stops an answer in progress.
 - **Level** (top left): **Beginner** (plain words, no jargon), **Student** (the default: clear, with the key terms), **Expert** (concise and technical).
@@ -49,6 +49,7 @@ The first time you speak, Glance downloads a small speech model (Whisper, about 
 - The note has a **short title**, **3 to 5 key points** (a summary, not the whole chat), **key terms**, the date and time, and the snip image. It goes in a **Glance** folder in Notes, created if missing.
 - **One note per chat:** saving again in the same chat (even after reopening it from History or restarting Glance) adds only what is new to that chat's note. A new chat gets a new note. "Add this to my note" in a chat without a note adds to the last note you made since Glance started.
 - If there is no answer yet, Glance writes a quick study note about the snip.
+- **Summarize chat** (left of Save to Notes) summarizes the **whole chat**, every snip and answer, not just the latest one. The summary appears in the panel and is added to the chat's note under a **Summary of entire session** heading (a new note only if the chat has none yet). Summaries are text only, without images. You can stop a long summary with the stop button or Esc.
 - If macOS blocks access, the panel tells you where to allow it (System Settings > Privacy & Security > Automation).
 
 ### Quiz me
