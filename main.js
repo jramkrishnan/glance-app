@@ -224,7 +224,16 @@ ipcMain.handle('glance:history-load', wrap(id => history.load(id)));
 ipcMain.handle('glance:history-delete', wrap(id => history.remove(id)));
 ipcMain.handle('glance:history-clear', wrap(() => history.clear()));
 ipcMain.handle('glance:note-save', wrap((note, mode, id) => notes.save(note || {}, mode, id)));
-ipcMain.handle('glance:chat', async (e, s, system, msgs) => { try { return await llm.chat(s, system, msgs); } catch (err) { return clean(err); } });
+// A chat request can carry an id; glance:chat-stop with that id cancels it (the Stop button). Stopping
+// closes the connection, so the provider stops working on it too (Ollama stops generating).
+const running = new Map();
+ipcMain.handle('glance:chat', async (e, s, system, msgs, id) => {
+  const ac = new AbortController(); if (id) running.set(id, ac);
+  try { return await llm.chat(s, system, msgs, ac.signal); }
+  catch (err) { return ac.signal.aborted ? { stopped: true } : clean(err); }
+  finally { if (id) running.delete(id); }
+});
+ipcMain.on('glance:chat-stop', (e, id) => { const ac = running.get(id); if (ac) ac.abort(); });
 ipcMain.handle('glance:claude-models', async (e, key) => { try { return { ids: await llm.claudeModels(key) }; } catch (err) { return clean(err); } });
 ipcMain.handle('glance:gemini-model', async (e, key) => { try { return { model: await llm.pickGeminiModel(key) }; } catch (err) { return clean(err); } });
 ipcMain.handle('glance:gemini-models', async (e, key) => { try { return await llm.geminiModels(key); } catch (err) { return clean(err); } });

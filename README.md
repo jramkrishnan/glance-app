@@ -28,6 +28,7 @@ The first time you speak, Glance downloads a small speech model (Whisper, about 
 ### The answer panel
 - Answers appear in a frosted panel beside Clippy. Under each answer: **Simpler**, **Go deeper**, **Example**, **Quiz me** (one check question), **Copy** and **Save to Notes**.
 - Type follow-up questions in the box at the bottom.
+- **Stop**: while the model is answering, the send arrow turns into a red stop button. Click it (or press **Esc**) to cancel. Your question goes back into the box so you can change it and ask again. Starting a new chat or opening another one also stops an answer in progress.
 - **Level** (top left): **Beginner** (plain words, no jargon), **Student** (the default: clear, with the key terms), **Expert** (concise and technical).
 - **Read answers out loud** can be turned on or off in Settings.
 - The panel is large by default and **remembers the size** you drag it to.

@@ -3,7 +3,7 @@
   const $ = s => document.querySelector(s);
   const G = window.glance;
   const S = { provider: 'api', apiVendor: '', geminiKey: '', geminiModel: '', claudeKey: '', claudeModel: '', models: [], ollamaModel: 'gemma3:4b', ollamaUrl: 'http://localhost:11434', level: 'student', speak: true, keepHistory: true };
-  const state = { lastNoteId: '', noting: false, attach: [], dict: null, sending: false, session: null, card: null, busy: false, handled: new Set(), rec: null, snipTimer: null, listening: null, micError: null };
+  const state = { req: null, lastNoteId: '', noting: false, attach: [], dict: null, sending: false, session: null, card: null, busy: false, handled: new Set(), rec: null, snipTimer: null, listening: null, micError: null };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const llmSettings = () => ({ ...S, provider: S.provider === 'ollama' ? 'ollama' : S.apiVendor });
 
@@ -282,7 +282,7 @@ For follow-up questions, keep referring to the same image. Answers are also read
   const EMPTY = $('#empty').outerHTML;
   function newChat() {
     speechSynthesis.cancel();
-    state.session = null; state.card = null; state.busy = false; // an answer still on its way is dropped (see ask)
+    stopAnswer(); state.session = null; state.card = null; state.busy = false; sendMode(); // an answer still on its way is stopped
     stopDictation(false); state.attach = []; renderTray();
     openHistory(false); openQuiz(false); $('#thread').innerHTML = EMPTY; $('#q').value = ''; $('#q').placeholder = 'Type a question, or snip something';
     pill('ready', 'New chat. Snip something to start.', 2200); G.mood('idle');
@@ -360,9 +360,10 @@ For follow-up questions, keep referring to the same image. Answers are also read
     const r = await G.history.load(id);
     if (r.error) return pill('error', 'Could not open that chat: ' + r.error, 4000);
     const c = r.ok;
-    speechSynthesis.cancel(); state.busy = false; G.mood('idle'); stopDictation(false);
+    speechSynthesis.cancel(); stopAnswer(); state.busy = false; G.mood('idle'); stopDictation(false);
     state.attach = []; renderTray(); $('#q').placeholder = 'Type a follow-up';
     state.session = { id: c.id, created: c.created, title: c.title, image: c.image, msgs: c.msgs || [], turns: c.turns || [], noteId: c.noteId || '', notedTurns: c.notedTurns || 0 };
+    sendMode();
     $('#thread').innerHTML = '';
     let card = newCard(c.image, c.created), turns = card.querySelector('.turns');
     state.session.turns.forEach((t, i) => {
@@ -408,9 +409,18 @@ For follow-up questions, keep referring to the same image. Answers are also read
     const userMsg = { role: 'user', text, ...(sent.length ? { files: sent } : {}) };
     // the snip rides along with the first question every time, so follow-ups (and reopened chats) still see it
     const convo = [...sess.msgs, userMsg].map((m, i) => i === 0 && sess.image ? { ...m, image: sess.image } : m);
-    const res = await G.chat(llmSettings(), systemPrompt(), convo);
+    const req = state.req = { id: 'q' + Date.now() + Math.random().toString(36).slice(2, 6), sess }; sendMode();
+    const res = await G.chat(llmSettings(), systemPrompt(), convo, req.id);
+    if (state.req === req) state.req = null;
+    sendMode();
     if (state.session !== sess) { if (!state.busy || state.busy === sess) { state.busy = false; G.mood('idle'); } return true; } // the chat was cleared or replaced meanwhile
-    if (res.error) {
+    if (res.stopped) {
+      aEl.className = 'a stopped'; aEl.textContent = 'Stopped. Edit your question and press Enter to ask again.';
+      const q = $('#q'); if (!q.value.trim()) q.value = text; // your question comes back so you can resend or change it
+      if (files.length && !state.attach.length) { state.attach = files; renderTray(); }
+      if (snip && !sess.pendingSnip) sess.pendingSnip = snip;
+      pill('ready', 'Stopped.', 2000); q.focus();
+    } else if (res.error) {
       aEl.className = 'a err'; aEl.textContent = 'No answer: ' + res.error;
       pill('error', 'The model did not answer.', 4000);
       if (files.length && !state.attach.length) { state.attach = files; renderTray(); } // keep the attachments for a retry
@@ -629,6 +639,8 @@ For follow-up questions, keep referring to the same image. Answers are also read
 
   // ---------- composer: Enter or the send button sends; nothing goes out before that ----------
   async function send() {
+    // still answering in this chat: keep what you typed, and point at Stop
+    if (state.busy && state.busy === state.session) { pill('thinking', 'Still answering. Press Stop (or Esc) to ask something else.', 3000); return; }
     if (state.sending) return;
     state.sending = true;
     try {
@@ -653,7 +665,17 @@ For follow-up questions, keep referring to the same image. Answers are also read
       await ask(text, how, null, files);
     } finally { state.sending = false; }
   }
-  $('#send').onclick = send;
+  // ---------- Stop: while the model is answering, the send arrow becomes a stop button (Esc works too) ----------
+  const SEND_ICON = $('#send').innerHTML, STOP_ICON = '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>';
+  function sendMode() {
+    const stop = !!state.req && state.req.sess === state.session, b = $('#send');
+    if (b.classList.contains('stop') === stop) return;
+    b.classList.toggle('stop', stop); b.innerHTML = stop ? STOP_ICON : SEND_ICON;
+    b.setAttribute('aria-label', stop ? 'Stop' : 'Send'); b.title = stop ? 'Stop (Esc)' : '';
+  }
+  function stopAnswer() { if (!state.req) return false; G.stopChat(state.req.id); return true; }
+  $('#send').onclick = () => $('#send').classList.contains('stop') ? stopAnswer() : send();
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#send').classList.contains('stop')) { e.preventDefault(); stopAnswer(); } });
   $('#q').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
 
   // ---------- attachments: paste, drop, or the paperclip ----------

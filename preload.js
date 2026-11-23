@@ -12,7 +12,8 @@ contextBridge.exposeInMainWorld('glance', {
   say: msg => ipcRenderer.send('glance:say', msg),
   confetti: () => ipcRenderer.send('glance:confetti'),
   panel: what => ipcRenderer.send('glance:panel', what),
-  chat: (s, system, msgs) => ipcRenderer.invoke('glance:chat', s, system, msgs),
+  chat: (s, system, msgs, id) => ipcRenderer.invoke('glance:chat', s, system, msgs, id),
+  stopChat: id => ipcRenderer.send('glance:chat-stop', id),
   saveNote: (note, mode, id) => ipcRenderer.invoke('glance:note-save', note, mode, id),
   history: {
     save: chat => ipcRenderer.invoke('glance:history-save', chat),

@@ -66,6 +66,7 @@ input[type=text],input[type=password]{flex:1;min-width:0;font:13px var(--mono);c
 .a ul{margin:0;padding-left:18px;display:grid;gap:3px}
 .a code{font:12.5px var(--mono);background:var(--bg);border-radius:4px;padding:0 3px}
 .a.err{color:var(--err)}
+.a.stopped{color:var(--muted, #888);font-style:italic}
 .acts{display:flex;flex-wrap:wrap;gap:6px}
 .acts button{font-size:12px;padding:4px 9px;border-radius:999px;background:var(--bg)}
 .typing{color:var(--muted);font-size:13px}
@@ -77,6 +78,7 @@ input[type=text],input[type=password]{flex:1;min-width:0;font:13px var(--mono);c
 textarea{flex:1;min-width:0;resize:none;font:14px/1.4 var(--body);color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:10px;padding:7px 10px;max-height:120px}
 .mic.live{background:var(--rec);border-color:var(--rec);color:#fff}
 .send{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.send.stop{background:var(--rec);border-color:var(--rec);color:#fff}
 
 select option{background:#14254a;color:var(--ink)}
 .row.end{justify-content:flex-end}
