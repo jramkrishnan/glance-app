@@ -3,7 +3,7 @@
   const $ = s => document.querySelector(s);
   const G = window.glance;
   const S = { provider: 'api', apiVendor: '', geminiKey: '', geminiModel: '', claudeKey: '', claudeModel: '', models: [], ollamaModel: 'gemma3:4b', ollamaUrl: 'http://localhost:11434', level: 'student', speak: true, keepHistory: true };
-  const state = { session: null, card: null, busy: false, handled: new Set(), rec: null, snipTimer: null, listening: null, micError: null };
+  const state = { attach: [], dict: null, sending: false, session: null, card: null, busy: false, handled: new Set(), rec: null, snipTimer: null, listening: null, micError: null };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const llmSettings = () => ({ ...S, provider: S.provider === 'ollama' ? 'ollama' : S.apiVendor });
 
@@ -187,45 +187,66 @@ For follow-up questions, keep referring to the same image. Answers are also read
   document.addEventListener('keydown', e => { if (e.key === 'Escape') speechSynthesis.cancel(); });
 
   // ---------- microphone: on only while a snip is in progress ----------
-  // The mic opens when the snip starts (so it is warm), but Penn only asks for a question once the crop is done:
-  // 5 quiet seconds means "just explain it"; once you talk, he keeps listening until you pause for 2 seconds.
-  const ASK_WINDOW = 5000, END_PAUSE = 2000, MAX_LISTEN = 60000;
+  // The mic opens when the snip starts (so it is warm). After the crop the panel opens and Penn takes dictation:
+  // each stretch of speech is turned into text and added to the box after a short pause. Nothing is sent until
+  // Enter or the send button; an empty box then means "explain this".
+  const PAUSE = 1200, MAX_DICTATE = 90000;
   async function startListening() {
     stopListening(); state.micError = null;
     const ok = await G.micAccess();
-    if (!ok) { state.micError = 'Microphone not allowed. Open settings and press Allow microphone. You can still type.'; return; }
+    if (!ok) { state.micError = 'Microphone not allowed, so type your question. (Settings > Allow microphone.)'; return; }
     const r = new window.Recorder();
-    try { await r.start(); } catch (e) { state.micError = 'Could not open the microphone: ' + e.message; return; }
+    try { await r.start(); } catch (e) { state.micError = 'Could not open the microphone (' + e.message + '), so type your question.'; return; }
     state.rec = r; state.micError = null;
     clearTimeout(state.snipTimer); state.snipTimer = setTimeout(stopListening, 120000); // never leave it on if the snip is abandoned
   }
-  function stopListening() { clearTimeout(state.snipTimer); const r = state.rec; state.rec = null; return r ? { audio: r.stop(), spoke: r.spoke } : null; }
-  function waitForQuestion(cropAt) {
-    return new Promise(res => {
-      let shown = '';
-      const show = (text, kind) => { if (text !== shown) { shown = text; G.say({ text, kind }); } };
-      let t;
-      const finish = () => { clearInterval(t); state.waiting = null; res(stopListening()); };
-      state.waiting = finish; // clicking the buddy means "that's my question, go"
-      t = setInterval(() => {
-        const r = state.rec, now = Date.now();
-        if (!r) { clearInterval(t); state.waiting = null; return res(null); }
-        // talking counts if it is happening now, or was still going right as the crop finished
-        const talking = r.spoke && r.lastSpeech > cropAt - END_PAUSE;
-        let done;
-        if (talking) { show('Hearing you…', 'hearing'); done = now - r.lastSpeech > END_PAUSE; }
-        else { const left = Math.ceil((ASK_WINDOW - (now - cropAt)) / 1000); show('Listening… ask me (' + Math.max(1, left) + ')', 'listening'); done = now - cropAt >= ASK_WINDOW; }
-        if (done || now - cropAt > MAX_LISTEN) finish();
-      }, 150);
+  function stopListening() { clearTimeout(state.snipTimer); const r = state.rec; state.rec = null; if (r) r.stop(); }
+
+  // dictation: state.dict = { rec, takenAt, timer, queue, said } while the mic is taking a question
+  function addToDraft(text) {
+    const q = $('#q'), sep = q.value && !/\s$/.test(q.value) ? ' ' : '';
+    q.value += sep + text; q.dispatchEvent(new Event('input'));
+    if (state.dict) state.dict.said += sep + text;
+  }
+  function transcribeLater(d, audio) {
+    if (audio.length < 8000) return; // under half a second: a click or a cough
+    d.queue = d.queue.then(async () => {
+      try { const t = await (await voiceModel()).transcribe(audio); if (t) addToDraft(t); }
+      catch (e) { pill('error', 'Could not turn that into text (' + e.message + '). You can type instead.', 5000); }
     });
+  }
+  function startDictation(r, cropAt) {
+    const d = state.dict = { rec: r, takenAt: cropAt - 60000, queue: Promise.resolve(), said: '', startedAt: cropAt };
+    let shown = '';
+    const show = (text, kind) => { if (text !== shown) { shown = text; G.say({ text, kind }); } };
+    G.mood('listening');
+    pill('listening', 'Listening. Speak or type, then press Enter. Enter on its own explains the snip.');
+    d.timer = setInterval(() => {
+      const now = Date.now();
+      if (now - d.startedAt > MAX_DICTATE) { stopDictation(true); pill('ready', 'Mic off. Press Enter to send, or type more.', 4000); return; }
+      const talking = r.spoke && r.lastSpeech > d.takenAt;
+      if (talking && now - r.lastSpeech > PAUSE) { d.takenAt = now; transcribeLater(d, r.take()); }
+      show(talking ? 'Hearing you…' : 'Listening… press Enter when done', talking ? 'hearing' : 'listening');
+    }, 150);
+  }
+  // keep = transcribe whatever was said since the last pause; returns once the text is in the box
+  async function stopDictation(keep) {
+    const d = state.dict; if (!d) return;
+    state.dict = null; clearInterval(d.timer);
+    const r = d.rec;
+    if (keep && r.spoke && r.lastSpeech > d.takenAt) transcribeLater(d, r.take());
+    stopListening(); G.say(null); G.mood('idle');
+    await d.queue;
+    return d.said;
   }
 
   // ---------- snipping ----------
-  G.onBuddy(() => { if (state.waiting) state.waiting(); else G.snip(); });
+  G.onBuddy(() => G.snip()); // only reaches here while the panel is hidden; when it is open, a click hides it
+  G.onHidden(() => { if (state.dict) stopDictation(true); });
   $('#snip').onclick = () => { if (!ready()) { openSettings(true); return pill('error', 'Connect a model first.', 3000); } G.snip(); };
   G.onSnipStart(() => {
     if (!ready()) { G.cancel(); G.panel('show'); openSettings(true); pill('error', 'Connect a model first.', 3000); return; }
-    speechSynthesis.cancel(); pill('', ''); state.listening = startListening();
+    speechSynthesis.cancel(); pill('', ''); stopDictation(false); state.listening = startListening();
   });
   G.onCancel(() => { stopListening(); pill('', ''); G.say(null); G.mood('idle'); });
   G.onError(msg => { stopListening(); G.say(null); G.panel('show'); pill('error', msg, 9000); G.mood('idle'); });
@@ -234,21 +255,12 @@ For follow-up questions, keep referring to the same image. Answers are also read
     const cropAt = Date.now();
     openHistory(false);
     state.session = { id: msg.id, created: Date.now(), image: msg.image, msgs: [], turns: [] };
-    const card = newCard(msg.image);
+    newCard(msg.image);
+    $('#q').value = ''; $('#q').placeholder = 'Ask about this snip, or press Enter to explain it';
+    G.panel('show'); $('#q').focus();
     await state.listening; // a very quick crop can land before the mic has finished opening
-    let q = '', note = state.micError;
-    if (state.rec) {
-      G.mood('listening');
-      const got = await waitForQuestion(cropAt);
-      if (got && got.spoke && got.audio.length > 4000) {
-        G.mood('thinking'); G.say({ text: 'Got it, one sec…', kind: 'thinking' });
-        try { q = await (await voiceModel()).transcribe(got.audio); if (!q) note = 'Could not make out the words, so here is an explanation of the snip.'; }
-        catch (e) { note = 'Could not understand the audio (' + e.message + '). Explaining the snip instead.'; }
-      }
-    }
-    G.say(null); G.panel('show');
-    await ask(q || 'Explain this.', q ? 'voice' : 'default', card);
-    if (note) pill('error', note, 6000);
+    if (state.rec) startDictation(state.rec, cropAt);
+    else pill('ready', state.micError || 'Type a question, or press Enter to explain the snip.', 6000);
   });
 
   // ---------- thread ----------
@@ -264,15 +276,16 @@ For follow-up questions, keep referring to the same image. Answers are also read
   function newChat() {
     speechSynthesis.cancel();
     state.session = null; state.card = null; state.busy = false; // an answer still on its way is dropped (see ask)
-    openHistory(false); $('#thread').innerHTML = EMPTY; $('#q').value = '';
+    stopDictation(false); state.attach = []; renderTray();
+    openHistory(false); $('#thread').innerHTML = EMPTY; $('#q').value = ''; $('#q').placeholder = 'Type a question, or snip something';
     pill('ready', 'New chat. Snip something to start.', 2200); G.mood('idle');
   }
   $('#newchat').onclick = newChat;
   function newCard(image, at) {
     $('#empty') && $('#empty').remove();
     const c = document.createElement('article'); c.className = 'snipcard';
-    c.innerHTML = `<img alt="Your snip"><div class="src">Snip · ${when(at || Date.now())}</div><div class="turns"></div>`;
-    const im = c.querySelector('img'); im.onload = scrollEnd; im.src = image;
+    c.innerHTML = (image ? '<img alt="Your snip">' : '') + `<div class="src">${image ? 'Snip' : 'Chat'} · ${when(at || Date.now())}</div><div class="turns"></div>`;
+    if (image) { const im = c.querySelector('img'); im.onload = scrollEnd; im.src = image; }
     $('#thread').appendChild(c); state.card = c; scrollEnd(); return c;
   }
   function scrollEnd() { requestAnimationFrame(() => { const t = $('#thread'); t.scrollTop = t.scrollHeight; }); }
@@ -284,7 +297,12 @@ For follow-up questions, keep referring to the same image. Answers are also read
     ['Copy', null]
   ];
   const HOW = { voice: 'said', default: 'no question asked', typed: 'typed', action: '' };
-  function qNode(text, how) { const el = document.createElement('div'); el.className = 'q'; el.innerHTML = esc(text) + (HOW[how] ? `<span class="how">${HOW[how]}</span>` : ''); return el; }
+  function qNode(text, how, files) {
+    const el = document.createElement('div'); el.className = 'q';
+    const chips = (files || []).map(f => `<span class="qfile">${f.kind === 'image' ? 'Image' : f.kind === 'pdf' ? 'PDF' : 'File'} · ${esc(f.name)}</span>`).join('');
+    el.innerHTML = (chips ? `<span class="qfiles">${chips}</span>` : '') + esc(text) + (HOW[how] ? `<span class="how">${HOW[how]}</span>` : '');
+    return el;
+  }
   const answerHTML = (text, used) => md(text) + `<span class="note">Answered by ${esc(used)}</span>`;
   function addActs(turns, text) {
     const acts = document.createElement('div'); acts.className = 'acts';
@@ -331,11 +349,12 @@ For follow-up questions, keep referring to the same image. Answers are also read
     const r = await G.history.load(id);
     if (r.error) return pill('error', 'Could not open that chat: ' + r.error, 4000);
     const c = r.ok;
-    speechSynthesis.cancel(); state.busy = false; G.mood('idle');
+    speechSynthesis.cancel(); state.busy = false; G.mood('idle'); stopDictation(false);
+    state.attach = []; renderTray(); $('#q').placeholder = 'Type a follow-up';
     state.session = { id: c.id, created: c.created, title: c.title, image: c.image, msgs: c.msgs || [], turns: c.turns || [] };
     $('#thread').innerHTML = '';
     const card = newCard(c.image, c.created), turns = card.querySelector('.turns');
-    for (const t of state.session.turns) { const a = document.createElement('div'); a.className = 'a'; a.innerHTML = answerHTML(t.a, t.used); turns.append(qNode(t.q, t.how), a); }
+    for (const t of state.session.turns) { const a = document.createElement('div'); a.className = 'a'; a.innerHTML = answerHTML(t.a, t.used); turns.append(qNode(t.q, t.how, t.files), a); }
     const last = state.session.turns[state.session.turns.length - 1];
     if (last) addActs(turns, last.a);
     openHistory(false); scrollEnd();
@@ -352,39 +371,113 @@ For follow-up questions, keep referring to the same image. Answers are also read
   $('#histbtn').onclick = () => openHistory($('#history').hidden);
   $('#histclose').onclick = () => openHistory(false);
 
-  async function ask(text, how, card) {
-    text = (text || '').trim(); if (!text || (state.busy && state.busy === state.session)) return;
-    if (!state.session) { pill('error', 'Snip something first, then ask about it.', 3500); return; }
-    if (!ready()) { openSettings(true); return pill('error', 'Connect a model first.', 3000); }
+  async function ask(text, how, card, files = []) {
+    text = (text || '').trim(); if (!text || (state.busy && state.busy === state.session)) return false;
+    if (!ready()) { openSettings(true); pill('error', 'Connect a model first.', 3000); return false; }
+    if (!state.session) { // no snip yet: a chat can also start from typing or an attachment
+      state.session = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), created: Date.now(), image: null, msgs: [], turns: [] };
+      card = newCard(null);
+    }
     card = card || state.card;
     const turns = card.querySelector('.turns');
     turns.querySelectorAll('.acts').forEach(a => a.remove());
-    const qEl = qNode(text, how);
+    const shown = files.map(f => ({ name: f.name, kind: f.kind }));
+    const qEl = qNode(text, how, shown);
     const aEl = document.createElement('div'); aEl.className = 'a'; aEl.innerHTML = '<span class="typing">Thinking…</span>';
     turns.append(qEl, aEl); scrollEnd();
     state.busy = state.session; G.mood('thinking');
-    pill('thinking', (S.provider === 'ollama' ? S.ollamaModel + ' on this Mac' : S.apiVendor === 'claude' ? 'Claude' : 'Gemini') + ' is looking at your snip…' + (S.provider === 'ollama' ? ' The first answer can take up to a minute.' : ''));
+    pill('thinking', (S.provider === 'ollama' ? S.ollamaModel + ' on this Mac' : S.apiVendor === 'claude' ? 'Claude' : 'Gemini') + ' is thinking…' + (S.provider === 'ollama' ? ' The first answer can take up to a minute.' : ''));
     const sess = state.session;
-    const userMsg = { role: 'user', text };
-    if (!sess.msgs.length) userMsg.image = sess.image;
-    const res = await G.chat(llmSettings(), systemPrompt(), [...sess.msgs, userMsg]);
-    if (state.session !== sess) { if (!state.busy || state.busy === sess) { state.busy = false; G.mood('idle'); } return; } // the chat was cleared or replaced meanwhile
+    const userMsg = { role: 'user', text, ...(files.length ? { files } : {}) };
+    // the snip rides along with the first question every time, so follow-ups (and reopened chats) still see it
+    const convo = [...sess.msgs, userMsg].map((m, i) => i === 0 && sess.image ? { ...m, image: sess.image } : m);
+    const res = await G.chat(llmSettings(), systemPrompt(), convo);
+    if (state.session !== sess) { if (!state.busy || state.busy === sess) { state.busy = false; G.mood('idle'); } return true; } // the chat was cleared or replaced meanwhile
     if (res.error) {
       aEl.className = 'a err'; aEl.textContent = 'No answer: ' + res.error;
       pill('error', 'The model did not answer.', 4000);
+      if (files.length && !state.attach.length) { state.attach = files; renderTray(); } // keep the attachments for a retry
     } else {
       sess.msgs.push(userMsg, { role: 'model', text: res.text });
-      sess.turns.push({ q: text, how, a: res.text, used: res.used });
+      sess.turns.push({ q: text, how, a: res.text, used: res.used, ...(shown.length ? { files: shown } : {}) });
       aEl.innerHTML = answerHTML(res.text, res.used);
       addActs(turns, res.text);
       persist(sess);
       pill('', ''); speak(res.text);
     }
     state.busy = false; G.mood('idle'); scrollEnd();
+    return true;
   }
-  const sendTyped = () => { const t = $('#q').value; $('#q').value = ''; ask(t, 'typed'); };
-  $('#send').onclick = sendTyped;
-  $('#q').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendTyped(); } });
+
+  // ---------- composer: Enter or the send button sends; nothing goes out before that ----------
+  async function send() {
+    if (state.sending) return;
+    state.sending = true;
+    try {
+      let said = '';
+      if (state.dict) { pill('thinking', 'Finishing what you said…'); said = await stopDictation(true); }
+      const q = $('#q'), raw = q.value.trim(), files = state.attach;
+      if (!raw && !files.length && !state.session) { pill('error', 'Snip something, attach a file, or type a question.', 3000); return; }
+      const text = raw || (files.length ? 'Explain the attached ' + (files.length > 1 ? 'files' : 'file') + '.' : 'Explain this.');
+      const how = !raw ? 'default' : said && raw === said.trim() ? 'voice' : 'typed';
+      state.attach = []; renderTray(); q.value = ''; q.placeholder = 'Type a follow-up';
+      await ask(text, how, null, files);
+    } finally { state.sending = false; }
+  }
+  $('#send').onclick = send;
+  $('#q').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+
+  // ---------- attachments: paste, drop, or the paperclip ----------
+  const TEXT_EXT = /\.(csv|tsv|txt|md|json|xml|log|ya?ml|html?|sql|js|ts|py|ini|cfg)$/i;
+  const MAX_FILES = 10, MAX_BYTES = 20 * 1024 * 1024, MAX_TEXT = 200000;
+  const readAs = (file, how) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r[how](file); });
+  async function shrinkImage(dataUrl, max = 2000) {
+    const img = new Image(); img.src = dataUrl; await img.decode();
+    if (img.naturalWidth <= max && img.naturalHeight <= max && dataUrl.length < 4e6) return dataUrl;
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.88);
+  }
+  async function addFiles(list) {
+    for (const f of Array.from(list || [])) {
+      const name = f.name || 'pasted image.png';
+      if (state.attach.length >= MAX_FILES) { pill('error', 'Up to ' + MAX_FILES + ' attachments per message.', 3000); break; }
+      if (f.size > MAX_BYTES) { pill('error', '"' + name + '" is over 20 MB.', 4000); continue; }
+      try {
+        if (/^image\/(png|jpe?g|gif|webp)$/.test(f.type)) state.attach.push({ name, kind: 'image', data: await shrinkImage(await readAs(f, 'readAsDataURL')) });
+        else if (f.type === 'application/pdf' || /\.pdf$/i.test(name)) state.attach.push({ name, kind: 'pdf', data: (await readAs(f, 'readAsDataURL')).replace(/^data:[^;,]*/, 'data:application/pdf') });
+        else if (/^text\//.test(f.type) || TEXT_EXT.test(name)) {
+          let text = await readAs(f, 'readAsText');
+          if (text.length > MAX_TEXT) text = text.slice(0, MAX_TEXT) + '\n[… cut off: the file is longer than ' + MAX_TEXT.toLocaleString() + ' characters]';
+          state.attach.push({ name, kind: 'text', text });
+        } else {
+          const ext = (name.match(/\.(\w+)$/) || [0, 'this type of'])[1];
+          pill('error', 'Glance cannot read .' + ext + ' files yet. Save it as PDF or CSV, or snip it.', 5000);
+        }
+      } catch (e) { pill('error', 'Could not read "' + name + '": ' + e.message, 4000); }
+    }
+    renderTray();
+  }
+  const fileIcon = f => f.kind === 'image' && f.data ? `<img src="${f.data}" alt="">` : `<span class="ficon">${f.kind === 'pdf' ? 'PDF' : 'TXT'}</span>`;
+  function renderTray() {
+    const t = $('#tray');
+    t.hidden = !state.attach.length;
+    t.innerHTML = state.attach.map((f, i) => `<span class="chip">${fileIcon(f)}<span class="fname">${esc(f.name)}</span><button class="fx" data-i="${i}" aria-label="Remove ${esc(f.name)}">×</button></span>`).join('');
+    t.querySelectorAll('.fx').forEach(b => b.onclick = () => { state.attach.splice(+b.dataset.i, 1); renderTray(); });
+  }
+  $('#attach').onclick = () => $('#file').click();
+  $('#file').onchange = async () => { await addFiles($('#file').files); $('#file').value = ''; $('#q').focus(); };
+  document.addEventListener('paste', e => {
+    const files = Array.from(e.clipboardData?.files || []);
+    if (files.length) { e.preventDefault(); addFiles(files); }
+  });
+  // dropping a file anywhere on the panel attaches it (without this, Electron would open the file instead)
+  let dragDepth = 0;
+  document.addEventListener('dragenter', e => { if (e.dataTransfer?.types.includes('Files')) { dragDepth++; document.body.classList.add('dropping'); } });
+  document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dropping'); } });
+  document.addEventListener('dragover', e => e.preventDefault());
+  document.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('dropping'); addFiles(e.dataTransfer?.files); });
 
   loadSettings(); micState();
 })();

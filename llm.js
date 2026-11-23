@@ -2,6 +2,19 @@
 module.exports = (() => {
   const GBASE = process.env.GLANCE_GEMINI_BASE || 'https://generativelanguage.googleapis.com/v1beta/';
   const b64 = dataUrl => String(dataUrl).split(',')[1];
+  const mimeOf = dataUrl => (String(dataUrl).match(/^data:([^;,]+)/) || [0, 'image/png'])[1];
+  // A user message can carry the snip (m.image) and attachments (m.files: { name, kind: image|pdf|text, data | text }).
+  // parts() flattens them into one list, in the order the model should see them, with the question last.
+  function parts(m) {
+    const out = [];
+    if (m.image) out.push({ kind: 'image', mime: mimeOf(m.image), data: b64(m.image) });
+    for (const f of m.files || []) {
+      if (f.kind === 'text') out.push({ kind: 'text', text: 'Attached file "' + f.name + '":\n```\n' + f.text + '\n```' });
+      else out.push({ kind: f.kind, mime: mimeOf(f.data), data: b64(f.data), name: f.name });
+    }
+    out.push({ kind: 'text', text: m.text });
+    return out;
+  }
 
   async function json(r) { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error((j.error && (j.error.message || j.error)) || ('HTTP ' + r.status)); e.status = r.status; throw e; } return j; }
 
@@ -26,7 +39,7 @@ module.exports = (() => {
   async function gemini(s, system, msgs) {
     const body = {
       systemInstruction: { parts: [{ text: system }] },
-      contents: msgs.map(m => ({ role: m.role === 'model' ? 'model' : 'user', parts: [...(m.image ? [{ inline_data: { mime_type: 'image/png', data: b64(m.image) } }] : []), { text: m.text }] })),
+      contents: msgs.map(m => ({ role: m.role === 'model' ? 'model' : 'user', parts: m.role === 'model' ? [{ text: m.text }] : parts(m).map(p => p.kind === 'text' ? { text: p.text } : { inline_data: { mime_type: p.mime, data: p.data } }) })),
       generationConfig: { temperature: 0.3 }
     };
     const j = await json(await fetch(GBASE + 'models/' + s.geminiModel + ':generateContent', { method: 'POST', headers: { 'x-goog-api-key': s.geminiKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
@@ -37,12 +50,16 @@ module.exports = (() => {
   }
 
   async function ollama(s, system, msgs) {
+    const messages = [{ role: 'system', content: system }, ...msgs.map(m => {
+      if (m.role === 'model') return { role: 'assistant', content: m.text };
+      const ps = parts(m), pdf = ps.find(p => p.kind === 'pdf');
+      if (pdf) throw new Error('local models cannot read PDFs ("' + pdf.name + '"). Snip or screenshot the page instead, or switch to Claude or Gemini in settings.');
+      const imgs = ps.filter(p => p.kind === 'image').map(p => p.data);
+      return { role: 'user', content: ps.filter(p => p.kind === 'text').map(p => p.text).join('\n\n'), ...(imgs.length ? { images: imgs } : {}) };
+    })];
     let r;
     try {
-      r = await fetch(s.ollamaUrl.replace(/\/$/, '') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-        model: s.ollamaModel, stream: false,
-        messages: [{ role: 'system', content: system }, ...msgs.map(m => ({ role: m.role === 'model' ? 'assistant' : 'user', content: m.text, ...(m.image ? { images: [b64(m.image)] } : {}) }))]
-      }) });
+      r = await fetch(s.ollamaUrl.replace(/\/$/, '') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: s.ollamaModel, stream: false, messages }) });
     } catch (e) {
       throw new Error('could not reach Ollama at ' + s.ollamaUrl + '. Make sure Ollama is running: open Terminal and run ollama serve, or check the address in settings.');
     }
@@ -72,7 +89,8 @@ module.exports = (() => {
   async function claude(s, system, msgs) {
     const body = {
       model: s.claudeModel, max_tokens: 1200, system,
-      messages: msgs.map(m => m.role === 'model' ? { role: 'assistant', content: m.text } : { role: 'user', content: [...(m.image ? [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: b64(m.image) } }] : []), { type: 'text', text: m.text }] })
+      messages: msgs.map(m => m.role === 'model' ? { role: 'assistant', content: m.text } : { role: 'user', content: parts(m).map(p =>
+        p.kind === 'text' ? { type: 'text', text: p.text } : { type: p.kind === 'pdf' ? 'document' : 'image', source: { type: 'base64', media_type: p.mime, data: p.data } }) })
     };
     const j = await cjson(await fetch(CBASE + 'messages', { method: 'POST', headers: cHeaders(s.claudeKey), body: JSON.stringify(body) }));
     const t = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');

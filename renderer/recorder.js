@@ -5,7 +5,7 @@ class Recorder {
     this.ctx = new AudioContext({ sampleRate: 16000 });
     const src = this.ctx.createMediaStreamSource(this.stream);
     this.proc = this.ctx.createScriptProcessor(2048, 1, 1);
-    this.chunks = []; this.spoke = false; this.lastSpeech = 0; this.floor = []; this.threshold = 0.02;
+    this.chunks = []; this.taken = 0; this.spoke = false; this.lastSpeech = 0; this.floor = []; this.threshold = 0.02;
     this.proc.onaudioprocess = e => {
       const d = new Float32Array(e.inputBuffer.getChannelData(0)); this.chunks.push(d);
       let sum = 0; for (let i = 0; i < d.length; i++) sum += d[i] * d[i];
@@ -16,6 +16,13 @@ class Recorder {
     };
     src.connect(this.proc); this.proc.connect(this.ctx.destination);
     this.active = true; this.startedAt = Date.now();
+  }
+  // The audio recorded since the last take(), for transcribing one stretch of speech while recording continues.
+  take() {
+    const part = this.chunks.slice(this.taken); this.taken = this.chunks.length;
+    const out = new Float32Array(part.reduce((s, c) => s + c.length, 0));
+    let o = 0; for (const c of part) { out.set(c, o); o += c.length; }
+    return out;
   }
   stop() {
     if (!this.active) return new Float32Array(0);

@@ -73,16 +73,19 @@
     <ol>
       <li>Click the buddy, press <kbd>⌥</kbd><kbd>⇧</kbd><kbd>S</kbd> anywhere, or use the button below.</li>
       <li>Drag a box over the diagram, chart, formula or paragraph you are stuck on.</li>
-      <li>When the buddy says "Listening…", ask your question out loud, or stay quiet for 5 seconds to get it explained. The microphone is only on during a snip.</li>
+      <li>Ask out loud or type, then press <kbd>Enter</kbd>. Enter on its own explains the snip. The microphone is only on around a snip.</li>
     </ol>
-    <p class="note">Works on anything on your screen: PDFs, slides, apps, videos. Follow-up questions keep the same picture in mind. Press the pencil at the top for a new chat.</p>
+    <p class="note">Works on anything on your screen: PDFs, slides, apps, videos. You can also paste, drop or attach images, PDFs and CSV or text files. Follow-ups keep the same picture in mind; the pencil starts a new chat.</p>
   </div>
 </main>
 
 <footer class="composer">
   <button id="snip" class="primary snip">Snip and ask <span class="kbds"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>S</kbd></span></button>
+  <div id="tray" class="tray" hidden aria-label="Attachments"></div>
   <div class="ask">
-    <textarea id="q" rows="1" placeholder="Type a follow-up" aria-label="Type a follow-up"></textarea>
+    <button id="attach" class="icon attach" aria-label="Attach a file" title="Attach images, PDFs or text files (you can also paste or drop them)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg></button>
+    <input id="file" type="file" multiple hidden accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,.pdf,.csv,.tsv,.txt,.md,.json,.xml,.log,.yaml,.yml,.html,.sql">
+    <textarea id="q" rows="1" placeholder="Type a question, or snip something" aria-label="Type your question"></textarea>
     <button id="send" class="icon send" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
   </div>
 </footer>

@@ -1,5 +1,6 @@
 // Chat history, stored only on this Mac in the app's data folder (~/Library/Application Support/Glance/history).
-// Each chat is two files: <id>.json (title, questions, answers, a small thumbnail) and <id>.jpg (the snip, shrunk).
+// Each chat is up to three files: <id>.json (title, questions, answers, a small thumbnail), <id>.jpg (the snip, shrunk)
+// and <id>.files.json (pasted or attached files, kept apart so the history list stays quick to read).
 const { app, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -27,6 +28,8 @@ function save(chat) {
   }
   const rec = { id, created: chat.created, updated: Date.now(), title: String(chat.title || 'Snip').slice(0, 140), thumb,
     msgs: (chat.msgs || []).map(m => ({ role: m.role, text: m.text })), turns: chat.turns || [] };
+  const files = (chat.msgs || []).map(m => m.files || null);
+  if (files.some(Boolean)) { const fj = file(id, '.files.json'); fs.writeFileSync(fj + '.tmp', JSON.stringify(files)); fs.renameSync(fj + '.tmp', fj); }
   fs.writeFileSync(json + '.tmp', JSON.stringify(rec)); fs.renameSync(json + '.tmp', json);
   prune();
   return true;
@@ -34,7 +37,7 @@ function save(chat) {
 
 function all() {
   let names = [];
-  try { names = fs.readdirSync(dir()).filter(n => n.endsWith('.json')); } catch (e) { return []; }
+  try { names = fs.readdirSync(dir()).filter(n => n.endsWith('.json') && !n.endsWith('.files.json')); } catch (e) { return []; }
   const out = [];
   for (const n of names) { try { out.push(JSON.parse(fs.readFileSync(path.join(dir(), n), 'utf8'))); } catch (e) {} }
   return out.sort((a, b) => b.updated - a.updated);
@@ -44,11 +47,12 @@ const list = () => all().map(c => ({ id: c.id, created: c.created, updated: c.up
 
 function load(id) {
   const rec = JSON.parse(fs.readFileSync(file(id, '.json'), 'utf8'));
-  try { rec.image = 'data:image/jpeg;base64,' + fs.readFileSync(file(id, '.jpg')).toString('base64'); } catch (e) { rec.image = rec.thumb; }
+  try { rec.image = 'data:image/jpeg;base64,' + fs.readFileSync(file(id, '.jpg')).toString('base64'); } catch (e) { rec.image = rec.thumb || null; }
+  try { JSON.parse(fs.readFileSync(file(id, '.files.json'), 'utf8')).forEach((f, i) => { if (f && rec.msgs[i]) rec.msgs[i].files = f; }); } catch (e) {}
   return rec;
 }
 
-function remove(id) { for (const ext of ['.json', '.jpg']) { try { fs.unlinkSync(file(id, ext)); } catch (e) {} } return true; }
+function remove(id) { for (const ext of ['.json', '.jpg', '.files.json']) { try { fs.unlinkSync(file(id, ext)); } catch (e) {} } return true; }
 function clear() { try { fs.rmSync(dir(), { recursive: true, force: true }); } catch (e) {} return true; }
 function prune() { all().slice(KEEP).forEach(c => remove(c.id)); }
 
