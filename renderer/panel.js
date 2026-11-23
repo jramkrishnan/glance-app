@@ -3,7 +3,7 @@
   const $ = s => document.querySelector(s);
   const G = window.glance;
   const S = { provider: 'api', apiVendor: '', geminiKey: '', geminiModel: '', claudeKey: '', claudeModel: '', models: [], ollamaModel: 'gemma3:4b', ollamaUrl: 'http://localhost:11434', level: 'student', speak: true, keepHistory: true };
-  const state = { attach: [], dict: null, sending: false, session: null, card: null, busy: false, handled: new Set(), rec: null, snipTimer: null, listening: null, micError: null };
+  const state = { lastNoteId: '', noting: false, attach: [], dict: null, sending: false, session: null, card: null, busy: false, handled: new Set(), rec: null, snipTimer: null, listening: null, micError: null };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const llmSettings = () => ({ ...S, provider: S.provider === 'ollama' ? 'ollama' : S.apiVendor });
 
@@ -311,6 +311,8 @@ For follow-up questions, keep referring to the same image. Answers are also read
       b.onclick = () => prompt ? ask(prompt, 'action') : navigator.clipboard.writeText(text).then(() => pill('ready', 'Copied.', 1500));
       acts.appendChild(b);
     }
+    const nb = document.createElement('button'); nb.textContent = 'Save to Notes'; nb.onclick = () => saveToNotes('button', 'button');
+    acts.appendChild(nb);
     turns.appendChild(acts);
   }
 
@@ -512,6 +514,79 @@ For follow-up questions, keep referring to the same image. Answers are also read
     if (k >= 0 && q && !q.done && document.querySelector('.opt') && k < q.opts.length) { e.preventDefault(); answer(k); }
   });
 
+  // ---------- Save to Notes (Apple Notes, via the main process) ----------
+  // "node" too: the speech model often hears "note" as "node"
+  const APPEND_RE = /\badd (?:this|it|that) to (?:my|the) no(?:te|de)s?\b/i, NEW_RE = /\b(?:make a no(?:te|de)|save (?:this|that))\b/i;
+  const noteIntent = said => !said ? null : APPEND_RE.test(said) ? 'append' : NEW_RE.test(said) ? 'new' : null;
+  function stripNoteWords(t) {
+    t = t.replace(APPEND_RE, ' ').replace(NEW_RE, ' ').replace(/\b(?:of (?:this|it|that)|please|for me)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    // drop the leftover glue at either end ("…idea, and" -> "…idea"), repeatedly
+    for (let prev; prev !== t;) { prev = t; t = t.replace(/^(?:[\s,.;:!?-]+|(?:and|then|also)\b)/i, '').replace(/(?:[\s,.;:!-]+|\b(?:and|then|also))$/i, '').trim(); } // keeps a final "?"
+    return t;
+  }
+  const boldTerms = text => [...new Set([...String(text).matchAll(/\*\*(.+?)\*\*/g)].map(m => m[1].trim()).filter(t => t.length <= 60))];
+  // turns -> note sections; a question nobody asked becomes "Explanation"
+  const noteSections = turns => turns.map(t => ({ heading: t.how === 'default' ? 'Explanation' : t.q, text: t.a }));
+  async function draftNote(sess, how) {
+    // no answer yet: one call to the current model for a short note about the snip
+    const prompt = `Make a short study note about this${sess.image ? ' snip' : ''}. The reader is ${LEVEL[S.level]}\n` +
+      'Reply with JSON only: {"title":"under 8 words","bullets":["3 to 5 bullets, each under 25 words"],"keyTerms":["2 to 6 key terms"]}';
+    const msgs = [{ role: 'user', text: prompt, ...(sess.image ? { image: sess.image } : {}) }];
+    const res = await G.chat(llmSettings(), 'You write concise, accurate study notes. You reply with valid JSON only.', msgs);
+    if (res.error) throw new Error(res.error);
+    let j;
+    try { j = JSON.parse(res.text.replace(/^[\s\S]*?(\{[\s\S]*\})[\s\S]*$/, '$1')); } catch (e) { throw new Error('the model did not return a usable note'); }
+    const bullets = (Array.isArray(j.bullets) ? j.bullets : []).map(String).filter(Boolean).slice(0, 5);
+    if (!bullets.length) throw new Error('the model did not return any note points');
+    const note = { title: String(j.title || 'Glance note'), bullets, keyTerms: (Array.isArray(j.keyTerms) ? j.keyTerms : []).map(String).slice(0, 6) };
+    // show it in the chat too, and keep it with the conversation (and history)
+    const text = `**${note.title}**\n\n` + bullets.map(b => '- ' + b).join('\n') + (note.keyTerms.length ? `\n\nKey terms: ${note.keyTerms.join(', ')}` : '');
+    const turns = state.card.querySelector('.turns'); turns.querySelectorAll('.acts').forEach(a => a.remove());
+    const a = document.createElement('div'); a.className = 'a'; a.innerHTML = answerHTML(text, res.used);
+    turns.append(qNode('Make a note', how === 'voice' ? 'voice' : 'action'), a); addActs(turns, text); scrollEnd();
+    sess.msgs.push({ role: 'user', text: 'Make a short study note about this.' }, { role: 'model', text });
+    sess.turns.push({ q: 'Make a note', how: how === 'voice' ? 'voice' : 'action', a: text, used: res.used, note: true });
+    sess.title = sess.title || note.title; // so history shows the note's title, not "Make a note"
+    persist(sess);
+    return note;
+  }
+  // mode: 'new' | 'append' (to the last note made in this session) | 'button' (adds to this chat's note if it has one)
+  async function saveToNotes(mode, how) {
+    const sess = state.session;
+    if (!sess) return pill('error', 'Snip something or ask a question first, then save it to Notes.', 3500);
+    if (state.noting) return;
+    if (!ready() && !sess.turns.length) { openSettings(true); return pill('error', 'Connect a model first.', 3000); }
+    state.noting = true; G.mood('thinking'); pill('thinking', 'Saving to Notes…');
+    try {
+      let target = '', note;
+      if (mode === 'append') { target = state.lastNoteId || ''; }
+      else if (mode === 'button' && sess.noteId) { target = sess.noteId; }
+      const sameNote = target && target === sess.noteId;
+      let fresh = sess.turns.slice(sameNote ? (sess.notedTurns || 0) : 0);
+      if (!sess.turns.length) {
+        pill('thinking', 'Writing a note about the snip…');
+        const n = await draftNote(sess, how); fresh = [];
+        note = { title: n.title, sections: [{ bullets: n.bullets }], keyTerms: n.keyTerms };
+      } else {
+        if (!fresh.length) { pill('ready', 'Already saved to Notes. New answers in this chat will be added next time.', 3500); return; }
+        note = { title: sess.title || titleFor(sess.turns[0]), sections: noteSections(fresh.filter(t => !t.note)), keyTerms: boldTerms(fresh.map(t => t.a).join(' ')) };
+        // a note made by "Make a note" goes in as its bullets, not as an answer block
+        for (const t of fresh.filter(t => t.note)) note.sections.push({ text: t.a });
+      }
+      if (!sameNote && sess.image) note.image = sess.image; // the snip goes in once per note
+      const r = await G.saveNote(note, target ? 'append' : 'new', target);
+      if (r.error) throw new Error(r.error);
+      const { id, appended } = r.ok;
+      sess.noteId = id; sess.notedTurns = sess.turns.length; state.lastNoteId = id;
+      const msg = appended ? 'Added to your note in Notes (Glance folder).' : mode === 'append' && !target ? 'No note yet this session, so I made a new one in Notes (Glance folder).' : 'Saved to Notes (Glance folder).';
+      pill('ready', msg, 4000); G.say({ text: appended ? 'Added to your note!' : 'Saved to Notes!', kind: 'happy' });
+      setTimeout(() => G.say(null), 2200);
+    } catch (e) {
+      pill('error', e.message, 12000);
+    } finally { state.noting = false; G.mood('idle'); }
+  }
+  $('#savenote').onclick = () => saveToNotes('button', 'button');
+
   // ---------- composer: Enter or the send button sends; nothing goes out before that ----------
   async function send() {
     if (state.sending) return;
@@ -524,6 +599,17 @@ For follow-up questions, keep referring to the same image. Answers are also read
       const text = raw || (files.length ? 'Explain the attached ' + (files.length > 1 ? 'files' : 'file') + '.' : 'Explain this.');
       const how = !raw ? 'default' : said && raw === said.trim() ? 'voice' : 'typed';
       state.attach = []; renderTray(); q.value = ''; q.placeholder = 'Type a follow-up';
+      // spoken note commands: "add this to my note" appends, "make a note" / "save this" makes a new one.
+      // Plain text match on what was said (not on typed text), no extra model call.
+      const intent = noteIntent(said);
+      if (intent && state.session) {
+        const rest = stripNoteWords(raw);
+        if (rest.split(/\s+/).filter(Boolean).length >= 3 || files.length) { // a real question came with it: answer first, then save
+          if (!(await ask(rest || text, 'voice', null, files))) return;
+        }
+        await saveToNotes(intent, 'voice');
+        return;
+      }
       await ask(text, how, null, files);
     } finally { state.sending = false; }
   }

@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const llm = require('./llm');
 const history = require('./history');
+const notes = require('./notes');
 
 const BUBBLE_W = 96, BUBBLE_H = 132;
 let bubble = null, panel = null, overlay = null, sayWin = null, snipping = false, snipAborted = false;
@@ -211,6 +212,7 @@ ipcMain.handle('glance:history-list', wrap(() => history.list()));
 ipcMain.handle('glance:history-load', wrap(id => history.load(id)));
 ipcMain.handle('glance:history-delete', wrap(id => history.remove(id)));
 ipcMain.handle('glance:history-clear', wrap(() => history.clear()));
+ipcMain.handle('glance:note-save', wrap((note, mode, id) => notes.save(note || {}, mode, id)));
 ipcMain.handle('glance:chat', async (e, s, system, msgs) => { try { return await llm.chat(s, system, msgs); } catch (err) { return clean(err); } });
 ipcMain.handle('glance:claude-models', async (e, key) => { try { return { ids: await llm.claudeModels(key) }; } catch (err) { return clean(err); } });
 ipcMain.handle('glance:gemini-model', async (e, key) => { try { return { model: await llm.pickGeminiModel(key) }; } catch (err) { return clean(err); } });

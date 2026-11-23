@@ -148,3 +148,6 @@ body.quizzing .thread,body.quizzing .composer{display:none}
 .quizload{display:flex;gap:10px;align-items:center;color:var(--muted)}
 .spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--rule);border-top-color:var(--accent);animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+
+/* long messages (like the Notes permission help) wrap instead of being cut off */
+.pill.error #pilltext{white-space:normal}

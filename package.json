@@ -19,7 +19,8 @@
       "category": "public.app-category.education",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Glance listens only while you are taking a snip, so you can ask your question out loud.",
-        "NSScreenCaptureUsageDescription": "Glance captures the screen when you take a snip so you can select what to ask about."
+        "NSScreenCaptureUsageDescription": "Glance captures the screen when you take a snip so you can select what to ask about.",
+        "NSAppleEventsUsageDescription": "Glance saves your notes to the Notes app when you ask it to."
       }
     }
   }
