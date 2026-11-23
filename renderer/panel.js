@@ -64,7 +64,7 @@ For follow-up questions, keep referring to the same image. Answers are also read
     $('#modelhint').textContent = hintFor(sel.value);
   }
   function doneState() { $('#done').disabled = !ready(); }
-  function openSettings(open) { if (open) openHistory(false); $('#settings').hidden = !open; $('#gear').setAttribute('aria-expanded', String(open)); if (!open) stopMicTest(); }
+  function openSettings(open) { if (open) { openHistory(false); openQuiz(false); } $('#settings').hidden = !open; $('#gear').setAttribute('aria-expanded', String(open)); if (!open) stopMicTest(); }
   $('#gear').onclick = () => openSettings($('#settings').hidden);
   $('#close').onclick = () => G.panel('hide');
   G.onHidden(() => speechSynthesis.cancel());
@@ -253,7 +253,7 @@ For follow-up questions, keep referring to the same image. Answers are also read
   G.onCrop(async msg => {
     if (!msg || state.handled.has(msg.id)) return; state.handled.add(msg.id);
     const cropAt = Date.now();
-    openHistory(false);
+    openHistory(false); openQuiz(false);
     state.session = { id: msg.id, created: Date.now(), image: msg.image, msgs: [], turns: [] };
     newCard(msg.image);
     $('#q').value = ''; $('#q').placeholder = 'Ask about this snip, or press Enter to explain it';
@@ -277,7 +277,7 @@ For follow-up questions, keep referring to the same image. Answers are also read
     speechSynthesis.cancel();
     state.session = null; state.card = null; state.busy = false; // an answer still on its way is dropped (see ask)
     stopDictation(false); state.attach = []; renderTray();
-    openHistory(false); $('#thread').innerHTML = EMPTY; $('#q').value = ''; $('#q').placeholder = 'Type a question, or snip something';
+    openHistory(false); openQuiz(false); $('#thread').innerHTML = EMPTY; $('#q').value = ''; $('#q').placeholder = 'Type a question, or snip something';
     pill('ready', 'New chat. Snip something to start.', 2200); G.mood('idle');
   }
   $('#newchat').onclick = newChat;
@@ -331,7 +331,7 @@ For follow-up questions, keep referring to the same image. Answers are also read
   }
   function openHistory(open) {
     $('#history').hidden = !open; document.body.classList.toggle('hist', open); $('#histbtn').setAttribute('aria-expanded', String(open));
-    if (open) { openSettings(false); renderHistory(); disarmClear(); }
+    if (open) { openSettings(false); openQuiz(false); renderHistory(); disarmClear(); }
   }
   async function renderHistory() {
     const r = await G.history.list(), list = r.ok || [], ul = $('#histlist');
@@ -408,6 +408,109 @@ For follow-up questions, keep referring to the same image. Answers are also read
     state.busy = false; G.mood('idle'); scrollEnd();
     return true;
   }
+
+  // ---------- quiz: multiple-choice questions on topics from past chats ----------
+  const PRAISE = ['Yay, nailed it!', 'Good job!', 'Exactly right!', 'You really know this one!', 'Brilliant, keep it up!'];
+  const CHEER_UP = ["Not quite, but you'll get the next one!", 'Close! Give this one another look.', 'Mistakes are how it sticks. Keep going!', 'You can do better, I believe in you!', 'Study this one a little more, then crush it.'];
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const QUIZ_N = 3, recentQs = () => { try { return JSON.parse(localStorage.getItem('glance.quizSeen') || '[]'); } catch (e) { return []; } };
+  const quiz = { qs: [], i: 0, score: 0, run: 0 };
+  function openQuiz(open) {
+    $('#quiz').hidden = !open; document.body.classList.toggle('quizzing', open); $('#quizbtn').setAttribute('aria-expanded', String(open));
+    if (open) { openHistory(false); openSettings(false); startQuiz(); } else { quiz.run++; }
+  }
+  $('#quizbtn').onclick = () => openQuiz($('#quiz').hidden);
+  $('#quizclose').onclick = () => openQuiz(false);
+  const qbody = html => { $('#quizbody').innerHTML = html; };
+
+  async function startQuiz() {
+    const run = ++quiz.run;
+    $('#quizhead').textContent = 'Quiz';
+    if (!ready()) { qbody('<p>Connect a model in settings first, then come back for a quiz.</p>'); return; }
+    qbody('<div class="quizload"><span class="spin"></span>Picking topics from your past chats…</div>');
+    const r = await G.history.list(), list = (r.ok || []).filter(c => c.count > 0);
+    if (run !== quiz.run) return;
+    if (!list.length) { qbody('<p>No past chats to quiz you on yet.</p><p class="note">Snip a few things and ask about them (with chat history on in settings), then come back.</p>'); return; }
+    // a few random chats from the recent 60, so each round mixes different topics
+    const chosen = shuffle(list.slice(0, 60)).slice(0, 4);
+    const chats = (await Promise.all(chosen.map(c => G.history.load(c.id)))).map(x => x.ok).filter(Boolean);
+    const material = chats.map((c, n) => `Topic ${n + 1}: ${c.title}\n` + (c.turns || []).map(t => `Q: ${t.q}\nA: ${t.a}`).join('\n').slice(0, 1800)).join('\n\n---\n\n');
+    const seen = recentQs();
+    const prompt = `Here is what I studied recently (my questions and the explanations I got):\n\n${material}\n\n` +
+      `Write ${QUIZ_N} multiple-choice questions that check I understood these topics. Spread them across the topics.\n` +
+      `Rules: test understanding of the ideas, not trivia about the chat. Each question under 30 words. Exactly 4 options, under 14 words each, one clearly correct, the others plausible. ` +
+      `"explanation": why the correct answer is right, under 40 words. "why": for each option, under 20 words on why it is right or wrong.\n` +
+      (seen.length ? `Do not repeat these recent questions:\n- ${seen.slice(-15).join('\n- ')}\n` : '') +
+      `Reply with JSON only, no other text:\n{"questions":[{"topic":"short topic name","question":"...","options":[{"text":"...","why":"..."}],"answer":0,"explanation":"..."}]}`;
+    qbody(`<div class="quizload"><span class="spin"></span>Writing ${QUIZ_N} questions about ${chats.length === 1 ? 'one topic' : chats.length + ' topics'}…</div>`);
+    const res = await G.chat(llmSettings(), 'You write short, fair multiple-choice review questions. You reply with valid JSON only.', [{ role: 'user', text: prompt }]);
+    if (run !== quiz.run) return;
+    let qs = [];
+    try {
+      if (res.error) throw new Error(res.error);
+      const raw = res.text.replace(/^[\s\S]*?(\{[\s\S]*\})[\s\S]*$/, '$1');
+      qs = (JSON.parse(raw).questions || []).filter(q => q.question && Array.isArray(q.options) && q.options.length >= 2 && q.options[q.answer]);
+      if (!qs.length) throw new Error('the model did not return any usable questions');
+    } catch (e) { qbody(`<p>Could not make a quiz: ${esc(e.message)}</p><div class="qnav"><button id="qretry" class="primary">Try again</button></div>`); $('#qretry').onclick = startQuiz; return; }
+    // shuffle the options so the right answer is not always in the same spot
+    quiz.qs = qs.slice(0, QUIZ_N).map(q => {
+      const opts = shuffle(q.options.map((o, k) => ({ text: typeof o === 'string' ? o : o.text, why: (o && o.why) || '', right: k === q.answer })));
+      return { topic: q.topic || '', question: q.question, opts, explanation: q.explanation || '' };
+    });
+    try { localStorage.setItem('glance.quizSeen', JSON.stringify([...seen, ...quiz.qs.map(q => q.question)].slice(-40))); } catch (e) {}
+    quiz.i = 0; quiz.score = 0;
+    showQuestion();
+  }
+
+  function showQuestion() {
+    const q = quiz.qs[quiz.i];
+    $('#quizhead').textContent = `Question ${quiz.i + 1} of ${quiz.qs.length}`;
+    qbody(`<div class="qmeta"><span class="qtopic">${esc(q.topic)}</span><span>Score ${quiz.score}/${quiz.i}</span></div>
+      <p class="qtext">${esc(q.question)}</p>
+      <div class="opts">${q.opts.map((o, k) => `<button class="opt" data-k="${k}"><span class="key">${'ABCD'[k] || k + 1}</span><span>${esc(o.text)}</span></button>`).join('')}</div>
+      <p class="note">Click an answer, or press ${q.opts.map((o, k) => 'ABCD'[k]).join(' / ')}.</p>`);
+    document.querySelectorAll('.opt').forEach(b => b.onclick = () => answer(+b.dataset.k));
+  }
+
+  function answer(k) {
+    const q = quiz.qs[quiz.i]; if (!q || q.done) return;
+    q.done = true;
+    const chosen = q.opts[k], right = q.opts.find(o => o.right), ok = chosen.right;
+    if (ok) quiz.score++;
+    document.querySelectorAll('.opt').forEach((b, n) => { b.disabled = true; const o = q.opts[n]; b.classList.add(o.right ? 'right' : n === k ? 'wrong' : 'dim'); });
+    const cheer = ok ? pick(PRAISE) : pick(CHEER_UP);
+    const last = quiz.i === quiz.qs.length - 1;
+    const v = document.createElement('div'); v.className = 'verdict ' + (ok ? 'good' : 'bad');
+    v.innerHTML = ok
+      ? `<h3>✓ Correct</h3><p>${esc(q.explanation || right.why)}</p><p class="cheer">${esc(cheer)}</p>`
+      : `<h3>✗ Not quite</h3>${chosen.why ? `<p><b>Your pick:</b> ${esc(chosen.why)}</p>` : ''}<p><b>The answer is ${'ABCD'[q.opts.indexOf(right)]}:</b> ${esc(right.text)}. ${esc(q.explanation || right.why)}</p><p class="cheer">${esc(cheer)}</p>`;
+    const nav = document.createElement('div'); nav.className = 'qnav';
+    nav.innerHTML = `<button id="qnext" class="primary">${last ? 'See my score' : 'Next question'}</button>`;
+    $('#quizbody').append(v, nav);
+    $('#qnext').onclick = () => { if (last) showScore(); else { quiz.i++; showQuestion(); } };
+    $('#qnext').focus();
+    // Penn reacts: a jump and confetti, or a sad droop, with the cheer in his speech bubble
+    G.mood(ok ? 'happy' : 'sad'); if (ok) G.confetti();
+    G.say({ text: cheer, kind: ok ? 'happy' : 'sad' });
+    clearTimeout(quiz.moodTimer); quiz.moodTimer = setTimeout(() => { G.mood('idle'); G.say(null); }, 3200);
+    speak(cheer + ' ' + (ok ? '' : 'The answer is ' + right.text + '. ') + (q.explanation || right.why));
+  }
+
+  function showScore() {
+    const n = quiz.qs.length, sc = quiz.score;
+    const msg = sc === n ? 'Perfect score! Look at you go.' : sc / n >= 0.5 ? "Nice work. A little review and you'll ace it." : 'Good start. Revisit these topics, then try another round.';
+    $('#quizhead').textContent = 'Your score';
+    qbody(`<p class="score">${sc} / ${n}</p><p>${esc(msg)}</p><div class="qnav"><button id="qback">Back to chat</button><button id="qagain" class="primary">Another round</button></div>`);
+    $('#qagain').onclick = startQuiz; $('#qback').onclick = () => openQuiz(false);
+    if (sc === n) { G.mood('happy'); G.confetti(); G.say({ text: 'Perfect score!', kind: 'happy' }); clearTimeout(quiz.moodTimer); quiz.moodTimer = setTimeout(() => { G.mood('idle'); G.say(null); }, 3200); }
+  }
+  document.addEventListener('keydown', e => {
+    if ($('#quiz').hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = 'abcd'.indexOf(e.key.toLowerCase());
+    const q = quiz.qs[quiz.i];
+    if (k >= 0 && q && !q.done && document.querySelector('.opt') && k < q.opts.length) { e.preventDefault(); answer(k); }
+  });
 
   // ---------- composer: Enter or the send button sends; nothing goes out before that ----------
   async function send() {

@@ -32,5 +32,5 @@ window.glance.onLook(({ dx, dy }) => {
 });
 window.glance.onMood(m => {
   mood = m; document.body.className = m;
-  if (m === 'thinking') lookAt(2.6, -3.4); else if (m === 'listening') lookAt(0, 0.5);
+  if (m === 'thinking') lookAt(2.6, -3.4); else if (m === 'listening') lookAt(0, 0.5); else if (m === 'happy') lookAt(0, -1.5); else if (m === 'sad') lookAt(-0.5, 3.2);
 });

@@ -63,6 +63,33 @@ function say(msg) {
 }
 ipcMain.on('glance:say', (e, msg) => say(msg));
 
+// ---------- confetti: a click-through layer around the buddy, made on first use ----------
+let fxWin = null, fxHide = null;
+const FX = 380;
+function confetti() {
+  if (!bubble) return;
+  const b = bubble.getBounds(), wa = screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y }).workArea;
+  const x = Math.round(Math.max(wa.x, Math.min(b.x + b.width / 2 - FX / 2, wa.x + wa.width - FX)));
+  const y = Math.round(Math.max(wa.y, Math.min(b.y + 40 - FX / 2, wa.y + wa.height - FX)));
+  const fire = () => {
+    fxWin.setBounds({ x, y, width: FX, height: FX }); fxWin.showInactive();
+    fxWin.webContents.send('glance:confetti', { x: b.x + b.width / 2 - x, y: b.y + 30 - y });
+    clearTimeout(fxHide); fxHide = setTimeout(() => { if (fxWin && !fxWin.isDestroyed()) fxWin.hide(); }, 2600);
+  };
+  if (fxWin && !fxWin.isDestroyed()) return fire();
+  fxWin = new BrowserWindow({
+    x, y, width: FX, height: FX, show: false, frame: false, transparent: true, resizable: false, movable: false, focusable: false,
+    hasShadow: false, skipTaskbar: true, alwaysOnTop: true, fullscreenable: false, backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  fxWin.setIgnoreMouseEvents(true);
+  fxWin.setAlwaysOnTop(true, 'floating');
+  fxWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  fxWin.loadFile(path.join(__dirname, 'renderer', 'fx.html'));
+  fxWin.webContents.once('did-finish-load', fire);
+}
+ipcMain.on('glance:confetti', () => confetti());
+
 const PANEL_W = 800, PANEL_H = 1240;
 function panelBounds() {
   const b = bubble ? bubble.getBounds() : null;

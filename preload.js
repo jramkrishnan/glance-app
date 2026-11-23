@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('glance', {
   menu: () => ipcRenderer.send('glance:menu'),
   mood: m => ipcRenderer.send('glance:mood', m),
   say: msg => ipcRenderer.send('glance:say', msg),
+  confetti: () => ipcRenderer.send('glance:confetti'),
   panel: what => ipcRenderer.send('glance:panel', what),
   chat: (s, system, msgs) => ipcRenderer.invoke('glance:chat', s, system, msgs),
   history: {
@@ -32,6 +33,7 @@ contextBridge.exposeInMainWorld('glance', {
   onMood: on('glance:mood'),
   onLook: on('glance:look'),
   onSay: on('glance:say'),
+  onConfetti: on('glance:confetti'),
   onBuddy: on('glance:buddy'),
   onHidden: on('glance:hidden'),
   onSettings: on('glance:settings')

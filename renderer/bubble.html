@@ -3,7 +3,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
 <title>Glance</title>
 <style>
-/* The buddy: Penn, a pencil with big eyes and busy eyebrows. Moods: idle, listening, thinking. Hover makes him wave. */
+/* The buddy: Penn, a pencil with big eyes and busy eyebrows. Moods: idle, listening, thinking, happy, sad. Hover makes him wave. */
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none}
 #buddy{position:absolute;inset:0;cursor:grab;outline:none}
 #buddy:active{cursor:grabbing}
@@ -29,7 +29,7 @@ body.idle .browL{animation:browIdle 7s infinite}
 
 /* mouth shapes, one visible per mood */
 .mouth{opacity:0;transition:opacity .15s}
-body.idle .m-smile,body.thinking .m-hmm,body.listening .m-oh{opacity:1}
+body.idle .m-smile,body.thinking .m-hmm,body.listening .m-oh,body.happy .m-grin,body.sad .m-frown{opacity:1}
 
 /* arms: the right one waves on hover */
 .armR{transform-origin:0% 100%;transition:transform .3s}
@@ -55,6 +55,22 @@ body.thinking .dots{opacity:1}
 .dots circle:nth-child(2){animation-delay:.2s}
 .dots circle:nth-child(3){animation-delay:.4s}
 @keyframes dot{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
+
+/* happy (a right quiz answer): jumps, brows up, both arms wave */
+body.happy .hop{animation:jump .5s cubic-bezier(.3,1.6,.5,1) 3}
+@keyframes jump{0%,100%{transform:none}40%{transform:translateY(-12px) scale(1.04)}}
+body.happy .browL{transform:translateY(-5px) rotate(-10deg)}
+body.happy .browR{transform:translateY(-5px) rotate(10deg)}
+body.happy .armR{animation:wave .35s ease-in-out 6}
+body.happy .penn{animation:none}
+
+/* sad (a wrong answer): droops and leans, sad brows, a tear */
+body.sad .penn{animation:none;transform:rotate(-7deg) translateY(4px);transition:transform .4s ease}
+body.sad .browL{transform:translateY(1px) rotate(14deg)}
+body.sad .browR{transform:translateY(1px) rotate(-14deg)}
+.tear{opacity:0}
+body.sad .tear{opacity:1;animation:tear 1.4s ease-in 2}
+@keyframes tear{0%{transform:translateY(0);opacity:0}20%{opacity:1}100%{transform:translateY(16px);opacity:0}}
 
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style></head>
@@ -113,6 +129,9 @@ body.thinking .dots{opacity:1}
     <path class="mouth m-smile" d="M41 64 q7 7 14 0" fill="none" stroke="#14254a" stroke-width="2.4" stroke-linecap="round"/>
     <path class="mouth m-hmm" d="M42 67 q4 -2 7 0 t6 -1" fill="none" stroke="#14254a" stroke-width="2.4" stroke-linecap="round"/>
     <ellipse class="mouth m-oh" cx="48" cy="67" rx="3.6" ry="4.4" fill="#14254a"/>
+    <path class="mouth m-grin" d="M39 63 q9 11 18 0 z" fill="#14254a" stroke="#14254a" stroke-width="1.6" stroke-linejoin="round"/>
+    <path class="mouth m-frown" d="M41 69 q7 -6 14 0" fill="none" stroke="#14254a" stroke-width="2.4" stroke-linecap="round"/>
+    <path class="tear" d="M35 57 q-2.6 4 0 5.6 q2.6 -1.6 0 -5.6z" fill="#7cc4ff"/>
   </g></g>
 </svg>
 </div>

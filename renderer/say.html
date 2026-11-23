@@ -11,6 +11,8 @@ body.on .card{opacity:1;transform:none}
 .card::after{content:"";position:absolute;left:50%;bottom:-6px;margin-left:-6px;border:6px solid transparent;border-bottom:0;border-top-color:#fff}
 .dot{flex:none;width:9px;height:9px;border-radius:50%;background:#ff5a5a;animation:pulse 1s ease-in-out infinite}
 body.thinking .dot{background:#4f8ff7}
+body.happy .dot{background:#4fd18b}
+body.sad .dot{background:#9aa6b2;animation:none}
 body.hearing .dot{animation-duration:.45s}
 @keyframes pulse{0%,100%{transform:scale(.7);opacity:.6}50%{transform:scale(1.15);opacity:1}}
 @media (prefers-color-scheme: dark){.card{background:#1d2633;color:#e8eef8}.card::after{border-top-color:#1d2633}}
