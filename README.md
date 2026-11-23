@@ -44,7 +44,7 @@ The first time you speak, Glance downloads a small speech model (Whisper, about 
 - Turn history off in Settings with **Save chat history on this Mac**.
 
 ### Save to Notes (Apple Notes)
-- Click the **notes button** next to the paperclip, the **Save to Notes** button under an answer, or say **"make a note"**, **"save this"** or **"add this to my note"** in your question (then press Enter). If you also ask something ("explain the key idea and make a note of this"), Glance answers first, then saves.
+- Click the **Save to Notes** button under an answer, or say **"make a note"**, **"save this"** or **"add this to my note"** in your question (then press Enter). If you also ask something ("explain the key idea and make a note of this"), Glance answers first, then saves.
 - The note has a **short title**, **3 to 5 key points** (a summary, not the whole chat), **key terms**, the date and time, and the snip image. It goes in a **Glance** folder in Notes, created if missing.
 - **One note per chat:** saving again in the same chat (even after reopening it from History or restarting Glance) adds only what is new to that chat's note. A new chat gets a new note. "Add this to my note" in a chat without a note adds to the last note you made since Glance started.
 - If there is no answer yet, Glance writes a quick study note about the snip.

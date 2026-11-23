@@ -626,7 +626,6 @@ For follow-up questions, keep referring to the same image. Answers are also read
       pill('error', e.message, 12000);
     } finally { state.noting = false; G.mood('idle'); }
   }
-  $('#savenote').onclick = () => saveToNotes('button', 'button');
 
   // ---------- composer: Enter or the send button sends; nothing goes out before that ----------
   async function send() {
