@@ -125,6 +125,10 @@ function createPanel() {
   panel.loadFile(path.join(__dirname, 'renderer', 'panel.html'));
   panel.on('close', e => { if (!app.isQuitting) { e.preventDefault(); panel.hide(); } });
   panel.on('hide', () => panel.webContents.send('glance:hidden')); // stop reading aloud
+  // the panel being used keeps Penn awake: on focus, and every 15 s while it stays focused
+  const busy = () => { if (bubble && !bubble.isDestroyed()) bubble.webContents.send('glance:activity'); };
+  panel.on('focus', busy);
+  setInterval(() => { if (panel && !panel.isDestroyed() && panel.isVisible() && panel.isFocused()) busy(); }, 15000);
   // remember the size the person picks ('resized' fires only when they finish dragging an edge, not when Glance moves it)
   panel.on('resized', () => { const [width, height] = panel.getSize(); writeState({ panel: { width, height } }); });
 }

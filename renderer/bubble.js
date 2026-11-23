@@ -26,11 +26,30 @@ buddy.addEventListener('contextmenu', e => { e.preventDefault(); window.glance.m
 let mood = 'idle';
 const lookAt = (x, y) => { pupils.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`; };
 window.glance.onLook(({ dx, dy }) => {
-  if (mood !== 'idle') return;
+  if (mood !== 'idle' || sleeping) return;
   const d = Math.hypot(dx, dy) || 1, reach = Math.min(1, d / 220);
   lookAt(dx / d * 3.2 * reach, dy / d * 3.6 * reach);
 });
 window.glance.onMood(m => {
-  mood = m; document.body.className = m;
+  mood = m; wake(); paint();
   if (m === 'thinking') lookAt(2.6, -3.4); else if (m === 'listening') lookAt(0, 0.5); else if (m === 'happy') lookAt(0, -1.5); else if (m === 'sad') lookAt(-0.5, 3.2);
 });
+
+// ---------- left alone: wave every 20 s, fall asleep after 5 minutes; any touch or use of Glance wakes him ----------
+const WAVE_EVERY = 20000, SLEEP_AFTER = 5 * 60000;
+let lastActive = Date.now(), lastWave = Date.now(), sleeping = false, extra = '';
+const paint = () => { document.body.className = mood + (sleeping ? ' sleeping' : extra ? ' ' + extra : ''); };
+function flash(cls, ms) { extra = cls; paint(); clearTimeout(flash.t); flash.t = setTimeout(() => { extra = ''; paint(); }, ms); }
+function wake() {
+  lastActive = lastWave = Date.now();
+  if (!sleeping) return;
+  sleeping = false; flash('waking', 700);
+}
+['pointerenter', 'pointerdown', 'pointermove', 'keydown', 'focus'].forEach(ev => buddy.addEventListener(ev, wake));
+window.glance.onActivity && window.glance.onActivity(wake); // the panel is in use
+setInterval(() => {
+  const now = Date.now();
+  if (mood !== 'idle' || sleeping || buddy.matches(':hover')) return;
+  if (now - lastActive >= SLEEP_AFTER) { sleeping = true; extra = ''; lookAt(0, 0); paint(); return; }
+  if (now - lastActive >= WAVE_EVERY && now - lastWave >= WAVE_EVERY) { lastWave = now; flash('waving', 1900); }
+}, 1000);

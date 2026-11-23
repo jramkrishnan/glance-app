@@ -3,7 +3,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
 <title>Glance</title>
 <style>
-/* The buddy: Penn, a pencil with big eyes and busy eyebrows. Moods: idle, listening, thinking, happy, sad. Hover makes him wave. */
+/* The buddy: Penn, a pencil with big eyes and busy eyebrows. Moods: idle, listening, thinking, happy, sad. Hover makes him wave; left alone he waves now and then, then falls asleep. */
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none}
 #buddy{position:absolute;inset:0;cursor:grab;outline:none}
 #buddy:active{cursor:grabbing}
@@ -72,6 +72,33 @@ body.sad .browR{transform:translateY(1px) rotate(-14deg)}
 body.sad .tear{opacity:1;animation:tear 1.4s ease-in 2}
 @keyframes tear{0%{transform:translateY(0);opacity:0}20%{opacity:1}100%{transform:translateY(16px);opacity:0}}
 
+/* idle: a friendly wave now and then (JS adds .waving every 20 s when nobody is using Glance) */
+body.waving .armR{animation:wave .45s ease-in-out 4}
+body.waving .hop{animation:nudge 1.8s ease-in-out}
+@keyframes nudge{0%,100%{transform:none}20%,60%{transform:translateY(-3px) rotate(2deg)}}
+body.waving .browL{transform:translateY(-3px) rotate(-6deg)}
+body.waving .browR{transform:translateY(-3px) rotate(6deg)}
+
+/* asleep (5 minutes untouched): eyes shut, brows relaxed, slow breathing, leaning, Zzz floating up */
+.shut,.zzz,.m-sleep{opacity:0;transition:opacity .4s}
+body.sleeping .shut,body.sleeping .zzz,body.sleeping .m-sleep{opacity:1}
+body.sleeping .lid,body.sleeping .mouth:not(.m-sleep){opacity:0}
+body.sleeping .lid{transition:opacity .4s}
+body.sleeping .penn{animation:breathe 3.6s ease-in-out infinite;transform-origin:50% 100%}
+@keyframes breathe{0%,100%{transform:rotate(-6deg) scale(1,1)}50%{transform:rotate(-6deg) scale(1.02,1.035)}}
+body.sleeping .brow{opacity:0;transition:opacity .4s}
+body.sleeping .armR{transform:rotate(40deg)}
+body.sleeping .m-sleep{animation:snore 3.6s ease-in-out infinite;transform-origin:50% 50%}
+@keyframes snore{0%,100%{transform:scale(.7)}50%{transform:scale(1.1)}}
+.zzz text{font:800 11px -apple-system,BlinkMacSystemFont,sans-serif;fill:#8fb4ff;stroke:#14254a;stroke-width:.6;paint-order:stroke}
+body.sleeping .zzz text{animation:zfloat 3.6s ease-out infinite;opacity:0}
+.zzz text:nth-child(2){animation-delay:1.2s!important;font-size:13px}
+.zzz text:nth-child(3){animation-delay:2.4s!important;font-size:15px}
+@keyframes zfloat{0%{opacity:0;transform:translate(0,6px) scale(.6)}25%{opacity:1}100%{opacity:0;transform:translate(10px,-14px) scale(1.1)}}
+/* waking up: a quick stretch */
+body.waking .hop{animation:stretch .7s cubic-bezier(.3,1.6,.5,1)}
+@keyframes stretch{0%{transform:scale(1,.94)}50%{transform:scale(.97,1.07) translateY(-4px)}100%{transform:none}}
+
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style></head>
 <body class="idle">
@@ -132,6 +159,10 @@ body.sad .tear{opacity:1;animation:tear 1.4s ease-in 2}
     <path class="mouth m-grin" d="M39 63 q9 11 18 0 z" fill="#14254a" stroke="#14254a" stroke-width="1.6" stroke-linejoin="round"/>
     <path class="mouth m-frown" d="M41 69 q7 -6 14 0" fill="none" stroke="#14254a" stroke-width="2.4" stroke-linecap="round"/>
     <path class="tear" d="M35 57 q-2.6 4 0 5.6 q2.6 -1.6 0 -5.6z" fill="#7cc4ff"/>
+    <!-- asleep: shut eyes, a small snoring mouth, Zzz -->
+    <g class="shut" fill="none" stroke="#14254a" stroke-width="2.4" stroke-linecap="round"><path d="M34.5 50 q5.5 5 11 0"/><path d="M50.5 50 q5.5 5 11 0"/></g>
+    <ellipse class="mouth m-sleep" cx="48" cy="67" rx="2.6" ry="3" fill="#14254a"/>
+    <g class="zzz"><text x="66" y="30">z</text><text x="72" y="22">z</text><text x="78" y="13">Z</text></g>
   </g></g>
 </svg>
 </div>

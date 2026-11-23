@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('glance', {
   onMood: on('glance:mood'),
   onLook: on('glance:look'),
   onSay: on('glance:say'),
+  onActivity: on('glance:activity'),
   onSaySide: on('glance:say-side'),
   onConfetti: on('glance:confetti'),
   onBuddy: on('glance:buddy'),
