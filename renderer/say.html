@@ -6,16 +6,23 @@
 /* Penn's speech bubble: a small card that floats above the buddy. It never takes clicks. */
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;font:600 13px/1.25 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif}
 body{display:flex;align-items:flex-end;justify-content:center}
-.card{position:relative;margin:0 6px 10px;padding:8px 12px;border-radius:12px;background:#fff;color:#14254a;box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;align-items:center;gap:8px;max-width:100%;box-sizing:border-box;opacity:0;transform:translateY(4px);transition:opacity .15s,transform .15s}
+/* beside the buddy (no room above him): the card hugs the side next to him and the tail points at his head */
+body.side-left{align-items:flex-start;justify-content:flex-end}
+body.side-right{align-items:flex-start;justify-content:flex-start}
+.card{position:relative;margin:0 6px 10px;padding:9px 13px;border-radius:16px;background:#fff;color:#14254a;box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;align-items:center;gap:8px;max-width:calc(100% - 20px);box-sizing:border-box;opacity:0;transform:translateY(4px) scale(.96);transition:opacity .15s,transform .18s cubic-bezier(.3,1.4,.6,1)}
+body.side-left .card{margin:6px 12px 0 4px;transform-origin:right center}
+body.side-right .card{margin:6px 4px 0 12px;transform-origin:left center}
 body.on .card{opacity:1;transform:none}
 .card::after{content:"";position:absolute;left:50%;bottom:-6px;margin-left:-6px;border:6px solid transparent;border-bottom:0;border-top-color:#fff}
+body.side-left .card::after{left:auto;bottom:auto;right:-7px;top:12px;margin:0;border:7px solid transparent;border-right:0;border-left-color:#fff}
+body.side-right .card::after{left:-7px;bottom:auto;top:12px;margin:0;border:7px solid transparent;border-left:0;border-right-color:#fff}
 .dot{flex:none;width:9px;height:9px;border-radius:50%;background:#ff5a5a;animation:pulse 1s ease-in-out infinite}
 body.thinking .dot{background:#4f8ff7}
 body.happy .dot{background:#4fd18b}
 body.sad .dot{background:#9aa6b2;animation:none}
 body.hearing .dot{animation-duration:.45s}
 @keyframes pulse{0%,100%{transform:scale(.7);opacity:.6}50%{transform:scale(1.15);opacity:1}}
-@media (prefers-color-scheme: dark){.card{background:#1d2633;color:#e8eef8}.card::after{border-top-color:#1d2633}}
+@media (prefers-color-scheme: dark){.card{background:#1d2633;color:#e8eef8}.card::after{border-top-color:#1d2633}body.side-left .card::after{border-top-color:transparent;border-left-color:#1d2633}body.side-right .card::after{border-top-color:transparent;border-right-color:#1d2633}}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style></head>
 <body>

@@ -37,13 +37,19 @@ function createBubble() {
 
 // ---------- Penn's speech bubble: a click-through card that floats above the buddy ----------
 const SAY_W = 230, SAY_H = 64;
-function sayBounds() {
+// Above the buddy when there is room; otherwise beside his head (left if there is room, else right),
+// with the tail pointing at him, so it always reads as Penn talking. Never below him.
+function sayPlace() {
   const b = bubble.getBounds(), wa = screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y }).workArea;
-  let x = Math.round(b.x + b.width / 2 - SAY_W / 2), y = b.y - SAY_H + 6;
+  let x = Math.round(b.x + b.width / 2 - SAY_W / 2), y = b.y - SAY_H + 6, side = 'above';
+  if (y < wa.y) {
+    y = Math.max(wa.y, b.y + 46); // tail (19 px down the card) lines up with his mouth (y 65 in the buddy)
+    if (b.x - SAY_W + 14 >= wa.x) { side = 'left'; x = b.x - SAY_W + 14; } else { side = 'right'; x = b.x + b.width - 14; }
+  }
   x = Math.max(wa.x + 4, Math.min(x, wa.x + wa.width - SAY_W - 4));
-  if (y < wa.y) y = b.y + b.height; // no room above: sit below the buddy
-  return { x, y, width: SAY_W, height: SAY_H };
+  return { bounds: { x, y, width: SAY_W, height: SAY_H }, side };
 }
+const sayBounds = () => sayPlace().bounds;
 function createSay() {
   sayWin = new BrowserWindow({
     ...sayBounds(), show: false, frame: false, transparent: true, resizable: false, movable: false, focusable: false,
@@ -51,15 +57,16 @@ function createSay() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
   });
   sayWin.setIgnoreMouseEvents(true);
-  sayWin.setAlwaysOnTop(true, 'floating');
+  sayWin.setAlwaysOnTop(true, 'pop-up-menu'); // above the panel, so it is never hidden behind it
   sayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   sayWin.loadFile(path.join(__dirname, 'renderer', 'say.html'));
 }
 function say(msg) {
   if (!sayWin || sayWin.isDestroyed()) return;
   if (!msg || !msg.text) { sayWin.webContents.send('glance:say', null); setTimeout(() => { if (sayWin && !sayWin.isDestroyed()) sayWin.hide(); }, 160); return; }
-  sayWin.setBounds(sayBounds());
-  sayWin.webContents.send('glance:say', msg);
+  const p = sayPlace();
+  sayWin.setBounds(p.bounds);
+  sayWin.webContents.send('glance:say', { ...msg, side: p.side });
   if (!sayWin.isVisible()) sayWin.showInactive();
 }
 ipcMain.on('glance:say', (e, msg) => say(msg));
@@ -191,7 +198,7 @@ let dragOrigin = null;
 ipcMain.on('glance:drag', (e, d) => {
   if (!bubble) return;
   if (d.phase === 'start') { const [x, y] = bubble.getPosition(); dragOrigin = { x, y, sx: d.sx, sy: d.sy }; }
-  else if (d.phase === 'move' && dragOrigin) { bubble.setPosition(Math.round(dragOrigin.x + d.sx - dragOrigin.sx), Math.round(dragOrigin.y + d.sy - dragOrigin.sy)); if (sayWin && sayWin.isVisible()) sayWin.setBounds(sayBounds()); }
+  else if (d.phase === 'move' && dragOrigin) { bubble.setPosition(Math.round(dragOrigin.x + d.sx - dragOrigin.sx), Math.round(dragOrigin.y + d.sy - dragOrigin.sy)); if (sayWin && sayWin.isVisible()) { const p = sayPlace(); sayWin.setBounds(p.bounds); sayWin.webContents.send('glance:say-side', p.side); } }
   else if (d.phase === 'end') { dragOrigin = null; const [x, y] = bubble.getPosition(); writeState({ bubble: { x, y } }); }
 });
 ipcMain.on('glance:menu', () => {
