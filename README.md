@@ -1,17 +1,17 @@
 # Glance
 
-A floating study buddy for your Mac. **Penn**, a little pencil, sits on your screen. Click him (or press **Option + Shift + S**), drag a box over anything you are reading, ask your question out loud or type it, and the answer appears in a panel next to him. Save what you learn to Apple Notes, come back to old chats, and quiz yourself on them later.
+A floating study buddy for your Mac. **Clippy**, a little pencil, sits on your screen. Click him (or press **Option + Shift + S**), drag a box over anything you are reading, ask your question out loud or type it, and the answer appears in a panel next to him. Save what you learn to Apple Notes, come back to old chats, and quiz yourself on them later.
 
 ## First-time setup (about 5 minutes)
 
 1. Install Node.js if you do not have it: open Terminal and run `brew install node`
 2. Unzip `glance-app.zip` somewhere you will keep it, for example your Documents folder.
 3. Right-click **Start Glance.command** and choose **Open** (macOS asks the first time because it was downloaded). The first run installs Electron, which takes a minute or two. You can also run `npm install` and then `npm start` in the folder.
-4. Only Penn appears at first. Right-click him and choose **Settings…** to pick a model:
+4. Only Clippy appears at first. Right-click him and choose **Settings…** to pick a model:
    - **API key**: paste a Claude key (`sk-ant-…`) or a Gemini key (`AIza…`) and click **Connect**, then pick a model from the list.
    - **Local LLM (Ollama)**: make sure Ollama is running, enter a model that can see images (for example `gemma3:4b`) and `http://localhost:11434`, then click **Test**.
 5. Click **Allow microphone** (you can check it with **Test microphone**).
-6. Take your first snip. macOS asks for **Screen Recording** permission for "Electron" (or "Glance"). Turn it on in System Settings > Privacy & Security > Screen Recording, then quit Glance (right-click Penn > Quit Glance) and start it again. This is needed once.
+6. Take your first snip. macOS asks for **Screen Recording** permission for "Electron" (or "Glance"). Turn it on in System Settings > Privacy & Security > Screen Recording, then quit Glance (right-click Clippy > Quit Glance) and start it again. This is needed once.
 7. The first time you save to Notes, macOS asks whether Glance (or Electron) may control **Notes**. Click **OK**.
 
 The first time you speak, Glance downloads a small speech model (Whisper, about 40 MB). After that, your voice is turned into text on your Mac.
@@ -19,14 +19,14 @@ The first time you speak, Glance downloads a small speech model (Whisper, about 
 ## Features
 
 ### Snip and ask
-- **Click Penn** or press **Option + Shift + S** anywhere. The screen freezes. Drag a box over a diagram, formula, chart or paragraph. **Enter** snips the whole screen, **Esc** cancels.
-- After the snip, Penn says **"Listening… press Enter when done"** and keeps listening for as long as you talk. What you say is typed into the question box as you go, so you can fix it or add to it before sending.
+- **Click Clippy** or press **Option + Shift + S** anywhere. The screen freezes. Drag a box over a diagram, formula, chart or paragraph. **Enter** snips the whole screen, **Esc** cancels.
+- After the snip, Clippy says **"Listening… press Enter when done"** and keeps listening for as long as you talk. What you say is typed into the question box as you go, so you can fix it or add to it before sending.
 - Nothing is sent until you press **Enter** (or the send arrow). An empty box with a snip means "explain this".
-- **Click Penn while the panel is open** to hide the panel. Penn stays on screen.
-- **Drag Penn** to move him; he remembers where you left him. **Right-click** him for: Snip and ask, Show/Hide panel, Settings, Quit.
+- **Click Clippy while the panel is open** to hide the panel. Clippy stays on screen.
+- **Drag Clippy** to move him; he remembers where you left him. **Right-click** him for: Snip and ask, Show/Hide panel, Settings, Quit.
 
 ### The answer panel
-- Answers appear in a frosted panel beside Penn. Under each answer: **Simpler**, **Go deeper**, **Example**, **Quiz me** (one check question), **Copy** and **Save to Notes**.
+- Answers appear in a frosted panel beside Clippy. Under each answer: **Simpler**, **Go deeper**, **Example**, **Quiz me** (one check question), **Copy** and **Save to Notes**.
 - Type follow-up questions in the box at the bottom.
 - **Level** (top left): **Beginner** (plain words, no jargon), **Student** (the default: clear, with the key terms), **Expert** (concise and technical).
 - **Read answers out loud** can be turned on or off in Settings.
@@ -52,10 +52,10 @@ The first time you speak, Glance downloads a small speech model (Whisper, about 
 
 ### Quiz me
 - The **Quiz me** button at the top picks random topics from your past chats and asks 3 multiple-choice questions (4 options each). Answer by clicking or with the **A–D** keys.
-- A right answer: confetti, Penn jumps and cheers ("Yay, nailed it!"). A wrong answer: Penn looks sad, then shows the right answer with a short explanation and something encouraging.
+- A right answer: confetti, Clippy jumps and cheers ("Yay, nailed it!"). A wrong answer: Clippy looks sad, then shows the right answer with a short explanation and something encouraging.
 - At the end you get your score and can play another round. Recently asked questions are avoided.
 
-### Penn, the buddy
+### Clippy, the buddy
 - His eyes follow your pointer, and he waves when you hover over him.
 - Moods: **listening** (sound waves), **thinking** (thought dots), **happy** (jumps and waves), **sad** (droops, a tear).
 - He talks in a **speech bubble** above him, or beside his head when he is near the top of the screen.
@@ -76,6 +76,6 @@ The first time you speak, Glance downloads a small speech model (Whisper, about 
 ## For developers
 
 - `npm start` runs Glance from the source. `npm run dist` builds `dist/mac-arm64/Glance.app`.
-- `main.js`: windows (Penn, panel, snip overlay, speech bubble, confetti), the shortcut, snipping and window state. `preload.js`: the `window.glance` bridge.
+- `main.js`: windows (Clippy, panel, snip overlay, speech bubble, confetti), the shortcut, snipping and window state. `preload.js`: the `window.glance` bridge.
 - `llm.js`: Claude, Gemini and Ollama calls (snip, attachments, question). `history.js`: chat history files. `notes.js`: Apple Notes via a fixed AppleScript run by `osascript` (note text goes in through a temp file, never into the script, and is HTML-escaped).
-- `renderer/`: `panel.*` (chat, history, quiz, attachments, notes), `bubble.*` (Penn), `overlay.*` (snipping), `say.*` (speech bubble), `fx.*` (confetti), `recorder.js` and `stt.js` (microphone and local Whisper via transformers.js in `vendor/`).
+- `renderer/`: `panel.*` (chat, history, quiz, attachments, notes), `bubble.*` (Clippy), `overlay.*` (snipping), `say.*` (speech bubble), `fx.*` (confetti), `recorder.js` and `stt.js` (microphone and local Whisper via transformers.js in `vendor/`).

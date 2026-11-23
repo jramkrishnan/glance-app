@@ -35,10 +35,10 @@ function createBubble() {
   }, 60);
 }
 
-// ---------- Penn's speech bubble: a click-through card that floats above the buddy ----------
+// ---------- Clippy's speech bubble: a click-through card that floats above the buddy ----------
 const SAY_W = 230, SAY_H = 64;
 // Above the buddy when there is room; otherwise beside his head (left if there is room, else right),
-// with the tail pointing at him, so it always reads as Penn talking. Never below him.
+// with the tail pointing at him, so it always reads as Clippy talking. Never below him.
 function sayPlace() {
   const b = bubble.getBounds(), wa = screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y }).workArea;
   let x = Math.round(b.x + b.width / 2 - SAY_W / 2), y = b.y - SAY_H + 6, side = 'above';
@@ -125,7 +125,7 @@ function createPanel() {
   panel.loadFile(path.join(__dirname, 'renderer', 'panel.html'));
   panel.on('close', e => { if (!app.isQuitting) { e.preventDefault(); panel.hide(); } });
   panel.on('hide', () => panel.webContents.send('glance:hidden')); // stop reading aloud
-  // the panel being used keeps Penn awake: on focus, and every 15 s while it stays focused
+  // the panel being used keeps Clippy awake: on focus, and every 15 s while it stays focused
   const busy = () => { if (bubble && !bubble.isDestroyed()) bubble.webContents.send('glance:activity'); };
   panel.on('focus', busy);
   setInterval(() => { if (panel && !panel.isDestroyed() && panel.isVisible() && panel.isFocused()) busy(); }, 15000);
@@ -187,7 +187,7 @@ async function startSnip() {
 
 ipcMain.on('glance:crop', (e, image) => {
   if (overlay) overlay.close();
-  // the panel opens itself once Penn has finished listening for a question
+  // the panel opens itself once Clippy has finished listening for a question
   panel.webContents.send('glance:crop', { id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), image, meta: { title: 'Snip from your screen', url: '' } });
 });
 ipcMain.on('glance:cancel', () => { say(null); if (snipping && !overlay) { snipAborted = true; bubble.webContents.send('glance:mood', 'idle'); return; } if (overlay) overlay.close(); if (panel) panel.webContents.send('glance:cancel'); bubble.webContents.send('glance:mood', 'idle'); });

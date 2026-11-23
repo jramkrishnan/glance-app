@@ -1,5 +1,5 @@
-// Shows what Penn is saying. kind: listening | hearing | thinking | happy | sad.
-// side: above | left | right (where the card sits relative to Penn; main decides by the room on screen).
+// Shows what Clippy is saying. kind: listening | hearing | thinking | happy | sad.
+// side: above | left | right (where the card sits relative to Clippy; main decides by the room on screen).
 let side = 'above';
 const paint = (on, kind) => { document.body.className = (on ? 'on ' + (kind || '') + ' ' : '') + 'side-' + side; };
 let shown = false, lastKind = '';

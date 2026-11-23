@@ -187,7 +187,7 @@ For follow-up questions, keep referring to the same image. Answers are also read
   document.addEventListener('keydown', e => { if (e.key === 'Escape') speechSynthesis.cancel(); });
 
   // ---------- microphone: on only while a snip is in progress ----------
-  // The mic opens when the snip starts (so it is warm). After the crop the panel opens and Penn takes dictation:
+  // The mic opens when the snip starts (so it is warm). After the crop the panel opens and Clippy takes dictation:
   // each stretch of speech is turned into text and added to the box after a short pause. Nothing is sent until
   // Enter or the send button; an empty box then means "explain this".
   const PAUSE = 1200, MAX_DICTATE = 90000;
@@ -508,7 +508,7 @@ For follow-up questions, keep referring to the same image. Answers are also read
     $('#quizbody').append(v, nav);
     $('#qnext').onclick = () => { if (last) showScore(); else { quiz.i++; showQuestion(); } };
     $('#qnext').focus();
-    // Penn reacts: a jump and confetti, or a sad droop, with the cheer in his speech bubble
+    // Clippy reacts: a jump and confetti, or a sad droop, with the cheer in his speech bubble
     G.mood(ok ? 'happy' : 'sad'); if (ok) G.confetti();
     G.say({ text: cheer, kind: ok ? 'happy' : 'sad' });
     clearTimeout(quiz.moodTimer); quiz.moodTimer = setTimeout(() => { G.mood('idle'); G.say(null); }, 3200);
