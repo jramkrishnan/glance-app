@@ -254,8 +254,15 @@ For follow-up questions, keep referring to the same image. Answers are also read
     if (!msg || state.handled.has(msg.id)) return; state.handled.add(msg.id);
     const cropAt = Date.now();
     openHistory(false); openQuiz(false);
-    state.session = { id: msg.id, created: Date.now(), image: msg.image, msgs: [], turns: [] };
-    newCard(msg.image);
+    const open = state.session;
+    if (open && !open.noSave && (open.image || open.turns.length)) {
+      // a chat is open: the snip joins it (until New chat), and rides along with the next question
+      open.pendingSnip = await shrinkImage(msg.image).catch(() => msg.image);
+      newCard(msg.image);
+    } else {
+      state.session = { id: msg.id, created: Date.now(), image: msg.image, msgs: [], turns: [] };
+      newCard(msg.image);
+    }
     $('#q').value = ''; $('#q').placeholder = 'Ask about this snip, or press Enter to explain it';
     G.panel('show'); $('#q').focus();
     await state.listening; // a very quick crop can land before the mic has finished opening
@@ -328,7 +335,7 @@ For follow-up questions, keep referring to the same image. Answers are also read
   async function persist(sess) {
     if (!S.keepHistory || sess.noSave || !sess.id) return;
     sess.title = sess.title || titleFor(sess.turns[0]);
-    const r = await G.history.save({ id: sess.id, created: sess.created, title: sess.title, image: sess.image, msgs: sess.msgs, turns: sess.turns });
+    const r = await G.history.save({ id: sess.id, created: sess.created, title: sess.title, image: sess.image, msgs: sess.msgs, turns: sess.turns, noteId: sess.noteId || '', notedTurns: sess.notedTurns || 0 });
     if (r.error && !saveWarned) { saveWarned = true; pill('error', 'Could not save this chat to history: ' + r.error, 5000); }
   }
   function openHistory(open) {
@@ -347,16 +354,22 @@ For follow-up questions, keep referring to the same image. Answers are also read
       renderHistory();
     });
   }
+  // the snip that came with turn i (each turn is one user + one model message), if it was added to the chat later
+  const turnSnip = (sess, i) => ((sess.msgs[2 * i] || {}).files || []).filter(f => f && f.snip).map(f => f.data)[0] || null;
   async function openChat(id) {
     const r = await G.history.load(id);
     if (r.error) return pill('error', 'Could not open that chat: ' + r.error, 4000);
     const c = r.ok;
     speechSynthesis.cancel(); state.busy = false; G.mood('idle'); stopDictation(false);
     state.attach = []; renderTray(); $('#q').placeholder = 'Type a follow-up';
-    state.session = { id: c.id, created: c.created, title: c.title, image: c.image, msgs: c.msgs || [], turns: c.turns || [] };
+    state.session = { id: c.id, created: c.created, title: c.title, image: c.image, msgs: c.msgs || [], turns: c.turns || [], noteId: c.noteId || '', notedTurns: c.notedTurns || 0 };
     $('#thread').innerHTML = '';
-    const card = newCard(c.image, c.created), turns = card.querySelector('.turns');
-    for (const t of state.session.turns) { const a = document.createElement('div'); a.className = 'a'; a.innerHTML = answerHTML(t.a, t.used); turns.append(qNode(t.q, t.how, t.files), a); }
+    let card = newCard(c.image, c.created), turns = card.querySelector('.turns');
+    state.session.turns.forEach((t, i) => {
+      const later = t.snip && turnSnip(state.session, i); // a snip added to this chat later gets its own card
+      if (later) { card = newCard(later); turns = card.querySelector('.turns'); }
+      const a = document.createElement('div'); a.className = 'a'; a.innerHTML = answerHTML(t.a, t.used); turns.append(qNode(t.q, t.how, t.files), a);
+    });
     const last = state.session.turns[state.session.turns.length - 1];
     if (last) addActs(turns, last.a);
     openHistory(false); scrollEnd();
@@ -390,7 +403,9 @@ For follow-up questions, keep referring to the same image. Answers are also read
     state.busy = state.session; G.mood('thinking');
     pill('thinking', (S.provider === 'ollama' ? S.ollamaModel + ' on this Mac' : S.apiVendor === 'claude' ? 'Claude' : 'Gemini') + ' is thinking…' + (S.provider === 'ollama' ? ' The first answer can take up to a minute.' : ''));
     const sess = state.session;
-    const userMsg = { role: 'user', text, ...(files.length ? { files } : {}) };
+    const snip = sess.pendingSnip; sess.pendingSnip = null;
+    const sent = snip ? [{ name: 'Snip', kind: 'image', data: snip, snip: true }, ...files] : files;
+    const userMsg = { role: 'user', text, ...(sent.length ? { files: sent } : {}) };
     // the snip rides along with the first question every time, so follow-ups (and reopened chats) still see it
     const convo = [...sess.msgs, userMsg].map((m, i) => i === 0 && sess.image ? { ...m, image: sess.image } : m);
     const res = await G.chat(llmSettings(), systemPrompt(), convo);
@@ -399,9 +414,10 @@ For follow-up questions, keep referring to the same image. Answers are also read
       aEl.className = 'a err'; aEl.textContent = 'No answer: ' + res.error;
       pill('error', 'The model did not answer.', 4000);
       if (files.length && !state.attach.length) { state.attach = files; renderTray(); } // keep the attachments for a retry
+      if (snip && !sess.pendingSnip) sess.pendingSnip = snip; // and the snip
     } else {
       sess.msgs.push(userMsg, { role: 'model', text: res.text });
-      sess.turns.push({ q: text, how, a: res.text, used: res.used, ...(shown.length ? { files: shown } : {}) });
+      sess.turns.push({ q: text, how, a: res.text, used: res.used, ...(shown.length ? { files: shown } : {}), ...(snip ? { snip: true } : {}) });
       aEl.innerHTML = answerHTML(res.text, res.used);
       addActs(turns, res.text);
       persist(sess);
@@ -552,15 +568,18 @@ For follow-up questions, keep referring to the same image. Answers are also read
   }
   async function draftNote(sess, how) {
     // no answer yet: one call to the current model for a short note about the snip
-    const note = await noteJSON(`Make a short study note about this${sess.image ? ' snip' : ''}. The reader is ${LEVEL[S.level]}`, sess.image);
+    const snip = sess.pendingSnip, image = snip || sess.image; sess.pendingSnip = null;
+    let note;
+    try { note = await noteJSON(`Make a short study note about this${image ? ' snip' : ''}. The reader is ${LEVEL[S.level]}`, image); }
+    catch (e) { if (snip) sess.pendingSnip = snip; throw e; }
     const { bullets } = note;
     // show it in the chat too, and keep it with the conversation (and history)
     const text = `**${note.title}**\n\n` + bullets.map(b => '- ' + b).join('\n') + (note.keyTerms.length ? `\n\nKey terms: ${note.keyTerms.join(', ')}` : '');
     const turns = state.card.querySelector('.turns'); turns.querySelectorAll('.acts').forEach(a => a.remove());
     const a = document.createElement('div'); a.className = 'a'; a.innerHTML = answerHTML(text, note.used);
     turns.append(qNode('Make a note', how === 'voice' ? 'voice' : 'action'), a); addActs(turns, text); scrollEnd();
-    sess.msgs.push({ role: 'user', text: 'Make a short study note about this.' }, { role: 'model', text });
-    sess.turns.push({ q: 'Make a note', how: how === 'voice' ? 'voice' : 'action', a: text, used: note.used, note: true });
+    sess.msgs.push({ role: 'user', text: 'Make a short study note about this.', ...(snip ? { files: [{ name: 'Snip', kind: 'image', data: snip, snip: true }] } : {}) }, { role: 'model', text });
+    sess.turns.push({ q: 'Make a note', how: how === 'voice' ? 'voice' : 'action', a: text, used: note.used, note: true, ...(snip ? { snip: true } : {}) });
     sess.title = sess.title || note.title; // so history shows the note's title, not "Make a note"
     persist(sess);
     return note;
@@ -573,26 +592,33 @@ For follow-up questions, keep referring to the same image. Answers are also read
     if (!ready() && !sess.turns.length) { openSettings(true); return pill('error', 'Connect a model first.', 3000); }
     state.noting = true; G.mood('thinking'); pill('thinking', 'Saving to Notes…');
     try {
-      let target = '', note;
-      if (mode === 'append') { target = state.lastNoteId || ''; }
-      else if (mode === 'button' && sess.noteId) { target = sess.noteId; }
-      const sameNote = target && target === sess.noteId;
-      let fresh = sess.turns.slice(sameNote ? (sess.notedTurns || 0) : 0);
-      if (!sess.turns.length) {
+      // one note per chat: anything saved from this chat goes into its note (also after reopening it from History).
+      // "add this to my note" in a chat without a note yet adds to the last note made this session.
+      let note;
+      const target = sess.noteId || (mode === 'append' ? state.lastNoteId || '' : '');
+      const sameNote = !!target && target === sess.noteId;
+      const from = sameNote ? (sess.notedTurns || 0) : 0;
+      let fresh = sess.turns.slice(from);
+      if (!sess.turns.length || sess.pendingSnip) { // a snip nobody asked about yet: a quick note about it
         pill('thinking', 'Writing a note about the snip…');
-        const n = await draftNote(sess, how); fresh = [];
+        const before = sess.turns.length, n = await draftNote(sess, how);
         note = { title: n.title, sections: [{ bullets: n.bullets }], keyTerms: n.keyTerms };
+        fresh = sess.turns.slice(from, before); // earlier answers not in the note yet go in too
+        if (fresh.length) { const m = await summarizeTurns(sess, fresh); note.sections.unshift({ bullets: m.bullets }); note.keyTerms = [...new Set([...m.keyTerms, ...note.keyTerms])]; }
+        fresh = sess.turns.slice(from);
       } else {
         if (!fresh.length) { pill('ready', 'Already saved to Notes. New answers in this chat will be added next time.', 3500); return; }
         pill('thinking', 'Summarising the key points…');
         const n = await summarizeTurns(sess, fresh);
         note = { title: n.title, sections: [{ bullets: n.bullets }], keyTerms: n.keyTerms };
       }
-      if (!sameNote && sess.image) note.image = sess.image; // the snip goes in once per note
+      // each snip goes into the note once: the chat's first snip with a new note, later snips with their part
+      note.images = [...(!sameNote && sess.image ? [sess.image] : []), ...fresh.map(t => t.snip && turnSnip(sess, sess.turns.indexOf(t))).filter(Boolean)].slice(0, 6);
       const r = await G.saveNote(note, target ? 'append' : 'new', target);
       if (r.error) throw new Error(r.error);
       const { id, appended } = r.ok;
       sess.noteId = id; sess.notedTurns = sess.turns.length; state.lastNoteId = id;
+      persist(sess); // remember which note belongs to this chat
       const msg = appended ? 'Added to your note in Notes (Glance folder).' : mode === 'append' && !target ? 'No note yet this session, so I made a new one in Notes (Glance folder).' : 'Saved to Notes (Glance folder).';
       pill('ready', msg, 4000); G.say({ text: appended ? 'Added to your note!' : 'Saved to Notes!', kind: 'happy' });
       setTimeout(() => G.say(null), 2200);

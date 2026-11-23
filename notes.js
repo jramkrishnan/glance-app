@@ -56,15 +56,17 @@ function answerHTML(text) {
   }).join('<div><br></div>');
 }
 
-// note: { title, sections: [{ heading, text } | { heading, bullets: [] }], keyTerms: [], image?: dataURL }
+// note: { title, sections: [{ heading, text } | { heading, bullets: [] }], keyTerms: [], images?: [dataURL] }
 function buildHTML(note, opts = {}) {
   const when = new Date().toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const parts = [];
   if (opts.append) parts.push('<div><br></div><hr>', `<h2>${inline(clip(note.title, 200)) || 'Added'}</h2>`);
   else parts.push(`<h1>${inline(clip(note.title, 200)) || 'Glance note'}</h1>`);
   parts.push(`<div><i>${esc(when)} · from Glance</i></div><div><br></div>`);
-  const img = note.image && smallJPEG(note.image);
-  if (img) parts.push(`<div><img src="${img}"></div><div><br></div>`);
+  for (const im of [].concat(note.images || [], note.image || []).slice(0, 6)) {
+    const img = smallJPEG(im);
+    if (img) parts.push(`<div><img src="${img}"></div><div><br></div>`);
+  }
   for (const s of (note.sections || []).slice(0, 40)) {
     if (s.heading) parts.push(`<h3>${inline(clip(s.heading, 300))}</h3>`);
     if (Array.isArray(s.bullets)) parts.push('<ul>' + s.bullets.slice(0, 20).map(b => '<li>' + inline(clip(b, 1000)) + '</li>').join('') + '</ul>');

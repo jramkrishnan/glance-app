@@ -27,7 +27,8 @@ function save(chat) {
     const small = shrink(chat.image, 160, 70); if (small) thumb = 'data:image/jpeg;base64,' + small.toString('base64');
   }
   const rec = { id, created: chat.created, updated: Date.now(), title: String(chat.title || 'Snip').slice(0, 140), thumb,
-    msgs: (chat.msgs || []).map(m => ({ role: m.role, text: m.text })), turns: chat.turns || [] };
+    msgs: (chat.msgs || []).map(m => ({ role: m.role, text: m.text })), turns: chat.turns || [],
+    noteId: String(chat.noteId || '').slice(0, 300), notedTurns: Number(chat.notedTurns) || 0 }; // the Apple Notes note this chat saves into
   const files = (chat.msgs || []).map(m => m.files || null);
   if (files.some(Boolean)) { const fj = file(id, '.files.json'); fs.writeFileSync(fj + '.tmp', JSON.stringify(files)); fs.renameSync(fj + '.tmp', fj); }
   fs.writeFileSync(json + '.tmp', JSON.stringify(rec)); fs.renameSync(json + '.tmp', json);
