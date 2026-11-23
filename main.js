@@ -63,11 +63,14 @@ function say(msg) {
 }
 ipcMain.on('glance:say', (e, msg) => say(msg));
 
+const PANEL_W = 800, PANEL_H = 1240;
 function panelBounds() {
   const b = bubble ? bubble.getBounds() : null;
   const d = b ? screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y + b.height / 2 }) : screen.getPrimaryDisplay();
   // float beside the buddy, on whichever side has room, kept inside the screen
-  const wa = d.workArea, w = 400, h = Math.min(620, wa.height - 24);
+  // size: whatever the person last dragged it to, else the default (800 x 1240), always kept inside the screen
+  const wa = d.workArea, saved = readState().panel || {};
+  const w = Math.min(saved.width || PANEL_W, wa.width - 24), h = Math.min(saved.height || PANEL_H, wa.height - 24);
   let x = b ? (b.x - w - 10 >= wa.x ? b.x - w - 10 : b.x + b.width + 10) : wa.x + wa.width - w - 24;
   x = Math.max(wa.x + 12, Math.min(x, wa.x + wa.width - w - 12));
   let y = b ? b.y + b.height / 2 - h / 2 : wa.y + 12;
@@ -87,6 +90,8 @@ function createPanel() {
   panel.loadFile(path.join(__dirname, 'renderer', 'panel.html'));
   panel.on('close', e => { if (!app.isQuitting) { e.preventDefault(); panel.hide(); } });
   panel.on('hide', () => panel.webContents.send('glance:hidden')); // stop reading aloud
+  // remember the size the person picks ('resized' fires only when they finish dragging an edge, not when Glance moves it)
+  panel.on('resized', () => { const [width, height] = panel.getSize(); writeState({ panel: { width, height } }); });
 }
 function showPanel(opts = {}) {
   if (!panel) return;
